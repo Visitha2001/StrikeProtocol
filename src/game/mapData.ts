@@ -91,9 +91,9 @@ export const MAP_NAME = 'de_neon_district';
  *   South (z = +24 to +38): T Spawn
  */
 export const MAP_BOXES: MapBox[] = [
-  // ---- Outer Perimeter Walls ----
-  { id: 'wall_n', x: 0, y: 4.5, z: -38.5, w: 66, h: 9, d: 1, color: '#1b2438', materialType: 'wall' },
-  { id: 'wall_s', x: 0, y: 4.5, z: 38.5, w: 66, h: 9, d: 1, color: '#1b2438', materialType: 'wall' },
+  // ---- Outer Perimeter Walls (flush corners, zero overlap) ----
+  { id: 'wall_n', x: 0, y: 4.5, z: -38.5, w: 64, h: 9, d: 1, color: '#1b2438', materialType: 'wall' },
+  { id: 'wall_s', x: 0, y: 4.5, z: 38.5, w: 64, h: 9, d: 1, color: '#1b2438', materialType: 'wall' },
   { id: 'wall_w', x: -32.5, y: 4.5, z: 0, w: 1, h: 9, d: 78, color: '#182032', materialType: 'wall' },
   { id: 'wall_e', x: 32.5, y: 4.5, z: 0, w: 1, h: 9, d: 78, color: '#182032', materialType: 'wall' },
 
@@ -134,72 +134,71 @@ export const MAP_BOXES: MapBox[] = [
 
   // =========================================================================
   // EAST BUILDING: "CYBER MART" (Dual-Floor Tech Store: x = 13..27, z = 4..16)
+  // Zero-overlap flush wall seams & stairwell opening x=23.75..26.55, z=6.2..15.55
   // =========================================================================
-  // Ground Floor Walls (height 3.5) with wide open doorways
   { id: 'em_e_wall', x: 26.8, y: 3.6, z: 10, w: 0.5, h: 7.2, d: 12, color: '#1f293d', materialType: 'wall' },
   // South Wall (doorway x = 18..22)
-  { id: 'em_s_l', x: 15.5, y: 1.75, z: 15.8, w: 5.0, h: 3.5, d: 0.5, color: '#1f293d', materialType: 'wall' },
-  { id: 'em_s_r', x: 24.4, y: 1.75, z: 15.8, w: 4.8, h: 3.5, d: 0.5, color: '#1f293d', materialType: 'wall' },
+  { id: 'em_s_l', x: 15.725, y: 1.75, z: 15.8, w: 4.55, h: 3.5, d: 0.5, color: '#1f293d', materialType: 'wall' },
+  { id: 'em_s_r', x: 24.275, y: 1.75, z: 15.8, w: 4.55, h: 3.5, d: 0.5, color: '#1f293d', materialType: 'wall' },
   // North Wall (doorway x = 18..22)
-  { id: 'em_n_l', x: 15.5, y: 1.75, z: 4.2, w: 5.0, h: 3.5, d: 0.5, color: '#1f293d', materialType: 'wall' },
-  { id: 'em_n_r', x: 24.4, y: 1.75, z: 4.2, w: 4.8, h: 3.5, d: 0.5, color: '#1f293d', materialType: 'wall' },
+  { id: 'em_n_l', x: 15.725, y: 1.75, z: 4.2, w: 4.55, h: 3.5, d: 0.5, color: '#1f293d', materialType: 'wall' },
+  { id: 'em_n_r', x: 24.275, y: 1.75, z: 4.2, w: 4.55, h: 3.5, d: 0.5, color: '#1f293d', materialType: 'wall' },
   // West Wall facing Mid (doorway z = 8.5..11.5)
   { id: 'em_w_n', x: 13.2, y: 1.75, z: 6.25, w: 0.5, h: 3.5, d: 4.5, color: '#1f293d', materialType: 'wall' },
   { id: 'em_w_s', x: 13.2, y: 1.75, z: 13.75, w: 0.5, h: 3.5, d: 4.5, color: '#1f293d', materialType: 'wall' },
   // Interior store counter cover
   { id: 'em_counter', x: 18.5, y: 0.6, z: 10, w: 4.5, h: 1.2, d: 1.1, color: '#334155', materialType: 'metal' },
 
-  // 2nd Floor Walkable Slab (y = 3.5..3.7, stairwell opening left free at x=23.8..26.5, z=6.2..15.5)
-  { id: 'em_f2_main', x: 18.4, y: 3.6, z: 10, w: 10.8, h: 0.24, d: 12, color: '#263248', materialType: 'concrete' },
-  { id: 'em_f2_land', x: 25.3, y: 3.6, z: 5.2, w: 3.4, h: 0.24, d: 2.4, color: '#263248', materialType: 'concrete' },
+  // 2nd Floor Walkable Slab (flush inside walls, stairwell clear)
+  { id: 'em_f2_main', x: 18.6, y: 3.6, z: 10, w: 10.3, h: 0.24, d: 11.1, color: '#263248', materialType: 'concrete' },
+  { id: 'em_f2_land', x: 25.15, y: 3.6, z: 5.325, w: 2.8, h: 0.24, d: 1.75, color: '#263248', materialType: 'concrete' },
 
-  // 2nd Floor Walls & Open Sniper Windows (sill y=3.7..4.75, open gap y=4.75..6.45, header y=6.45..7.2)
-  // North Window (overlooks Site A!)
-  { id: 'em_2n_sill', x: 20, y: 4.22, z: 4.2, w: 13.8, h: 1.04, d: 0.45, color: '#27344f', materialType: 'concrete' },
-  { id: 'em_2n_lintel', x: 20, y: 6.82, z: 4.2, w: 13.8, h: 0.76, d: 0.45, color: '#1f293d', materialType: 'wall' },
-  { id: 'em_2n_pil_l', x: 14.0, y: 5.6, z: 4.2, w: 1.6, h: 1.75, d: 0.5, color: '#1f293d', materialType: 'wall' },
-  { id: 'em_2n_pil_r', x: 25.0, y: 5.6, z: 4.2, w: 3.6, h: 1.75, d: 0.5, color: '#1f293d', materialType: 'wall' },
+  // 2nd Floor Walls & Open Sniper Windows (sill y=3.5..4.74, open gap y=4.74..6.44, header y=6.44..7.2)
+  { id: 'em_2n_sill', x: 20, y: 4.12, z: 4.2, w: 13.1, h: 1.24, d: 0.45, color: '#27344f', materialType: 'concrete' },
+  { id: 'em_2n_lintel', x: 20, y: 6.82, z: 4.2, w: 13.1, h: 0.76, d: 0.45, color: '#1f293d', materialType: 'wall' },
+  { id: 'em_2n_pil_l', x: 14.25, y: 5.59, z: 4.2, w: 1.6, h: 1.7, d: 0.45, color: '#1f293d', materialType: 'wall' },
+  { id: 'em_2n_pil_r', x: 24.75, y: 5.59, z: 4.2, w: 3.6, h: 1.7, d: 0.45, color: '#1f293d', materialType: 'wall' },
   // West Window (overlooks Mid!)
-  { id: 'em_2w_sill', x: 13.2, y: 4.22, z: 10, w: 0.45, h: 1.04, d: 11.6, color: '#27344f', materialType: 'concrete' },
-  { id: 'em_2w_lintel', x: 13.2, y: 6.82, z: 10, w: 0.45, h: 0.76, d: 11.6, color: '#1f293d', materialType: 'wall' },
+  { id: 'em_2w_sill', x: 13.2, y: 4.12, z: 10, w: 0.45, h: 1.24, d: 12.0, color: '#27344f', materialType: 'concrete' },
+  { id: 'em_2w_lintel', x: 13.2, y: 6.82, z: 10, w: 0.45, h: 0.76, d: 12.0, color: '#1f293d', materialType: 'wall' },
   // South Wall solid on 2nd floor
-  { id: 'em_2s_wall', x: 20, y: 5.45, z: 15.8, w: 13.8, h: 3.5, d: 0.5, color: '#1f293d', materialType: 'wall' },
-  // Roof Canopy
-  { id: 'em_roof', x: 20, y: 7.35, z: 10, w: 14.8, h: 0.35, d: 13, color: '#111827', materialType: 'metal' },
+  { id: 'em_2s_wall', x: 20, y: 5.35, z: 15.8, w: 13.1, h: 3.7, d: 0.5, color: '#1f293d', materialType: 'wall' },
+  // Roof Canopy (sits flush at y=7.2..7.55)
+  { id: 'em_roof', x: 20, y: 7.375, z: 10, w: 14.8, h: 0.35, d: 13, color: '#111827', materialType: 'metal' },
 
   // =========================================================================
   // WEST BUILDING: "NEO-09" (Dual-Floor Cyber House: x = -27..-13, z = 4..16)
+  // Zero-overlap flush wall seams & stairwell opening x=-26.55..-23.75, z=6.2..15.55
   // =========================================================================
   { id: 'wm_w_wall', x: -26.8, y: 3.6, z: 10, w: 0.5, h: 7.2, d: 12, color: '#221c33', materialType: 'wall' },
   // South Wall (doorway x = -22..-18)
-  { id: 'wm_s_l', x: -24.4, y: 1.75, z: 15.8, w: 4.8, h: 3.5, d: 0.5, color: '#221c33', materialType: 'wall' },
-  { id: 'wm_s_r', x: -15.5, y: 1.75, z: 15.8, w: 5.0, h: 3.5, d: 0.5, color: '#221c33', materialType: 'wall' },
+  { id: 'wm_s_l', x: -24.275, y: 1.75, z: 15.8, w: 4.55, h: 3.5, d: 0.5, color: '#221c33', materialType: 'wall' },
+  { id: 'wm_s_r', x: -15.725, y: 1.75, z: 15.8, w: 4.55, h: 3.5, d: 0.5, color: '#221c33', materialType: 'wall' },
   // North Wall (doorway x = -22..-18)
-  { id: 'wm_n_l', x: -24.4, y: 1.75, z: 4.2, w: 4.8, h: 3.5, d: 0.5, color: '#221c33', materialType: 'wall' },
-  { id: 'wm_n_r', x: -15.5, y: 1.75, z: 4.2, w: 5.0, h: 3.5, d: 0.5, color: '#221c33', materialType: 'wall' },
+  { id: 'wm_n_l', x: -24.275, y: 1.75, z: 4.2, w: 4.55, h: 3.5, d: 0.5, color: '#221c33', materialType: 'wall' },
+  { id: 'wm_n_r', x: -15.725, y: 1.75, z: 4.2, w: 4.55, h: 3.5, d: 0.5, color: '#221c33', materialType: 'wall' },
   // East Wall facing Mid (doorway z = 8.5..11.5)
   { id: 'wm_e_n', x: -13.2, y: 1.75, z: 6.25, w: 0.5, h: 3.5, d: 4.5, color: '#221c33', materialType: 'wall' },
   { id: 'wm_e_s', x: -13.2, y: 1.75, z: 13.75, w: 0.5, h: 3.5, d: 4.5, color: '#221c33', materialType: 'wall' },
   // Interior desk/cover
   { id: 'wm_counter', x: -18.5, y: 0.6, z: 10, w: 4.5, h: 1.2, d: 1.1, color: '#334155', materialType: 'metal' },
 
-  // 2nd Floor Walkable Slab (stairwell opening clear at x=-26.5..-23.8, z=6.2..15.5)
-  { id: 'wm_f2_main', x: -18.4, y: 3.6, z: 10, w: 10.8, h: 0.24, d: 12, color: '#2b2440', materialType: 'concrete' },
-  { id: 'wm_f2_land', x: -25.3, y: 3.6, z: 5.2, w: 3.4, h: 0.24, d: 2.4, color: '#2b2440', materialType: 'concrete' },
+  // 2nd Floor Walkable Slab (flush inside walls, stairwell clear)
+  { id: 'wm_f2_main', x: -18.6, y: 3.6, z: 10, w: 10.3, h: 0.24, d: 11.1, color: '#2b2440', materialType: 'concrete' },
+  { id: 'wm_f2_land', x: -25.15, y: 3.6, z: 5.325, w: 2.8, h: 0.24, d: 1.75, color: '#2b2440', materialType: 'concrete' },
 
-  // 2nd Floor Sniper Windows
-  // North Window (overlooks Site B!)
-  { id: 'wm_2n_sill', x: -20, y: 4.22, z: 4.2, w: 13.8, h: 1.04, d: 0.45, color: '#2e2547', materialType: 'concrete' },
-  { id: 'wm_2n_lintel', x: -20, y: 6.82, z: 4.2, w: 13.8, h: 0.76, d: 0.45, color: '#221c33', materialType: 'wall' },
-  { id: 'wm_2n_pil_l', x: -25.0, y: 5.6, z: 4.2, w: 3.6, h: 1.75, d: 0.5, color: '#221c33', materialType: 'wall' },
-  { id: 'wm_2n_pil_r', x: -14.0, y: 5.6, z: 4.2, w: 1.6, h: 1.75, d: 0.5, color: '#221c33', materialType: 'wall' },
+  // 2nd Floor Sniper Windows (sill y=3.5..4.74, open gap y=4.74..6.44, header y=6.44..7.2)
+  { id: 'wm_2n_sill', x: -20, y: 4.12, z: 4.2, w: 13.1, h: 1.24, d: 0.45, color: '#2e2547', materialType: 'concrete' },
+  { id: 'wm_2n_lintel', x: -20, y: 6.82, z: 4.2, w: 13.1, h: 0.76, d: 0.45, color: '#221c33', materialType: 'wall' },
+  { id: 'wm_2n_pil_l', x: -24.75, y: 5.59, z: 4.2, w: 3.6, h: 1.7, d: 0.45, color: '#221c33', materialType: 'wall' },
+  { id: 'wm_2n_pil_r', x: -14.25, y: 5.59, z: 4.2, w: 1.6, h: 1.7, d: 0.45, color: '#221c33', materialType: 'wall' },
   // East Window (overlooks Mid!)
-  { id: 'wm_2e_sill', x: -13.2, y: 4.22, z: 10, w: 0.45, h: 1.04, d: 11.6, color: '#2e2547', materialType: 'concrete' },
-  { id: 'wm_2e_lintel', x: -13.2, y: 6.82, z: 10, w: 0.45, h: 0.76, d: 11.6, color: '#221c33', materialType: 'wall' },
+  { id: 'wm_2e_sill', x: -13.2, y: 4.12, z: 10, w: 0.45, h: 1.24, d: 12.0, color: '#2e2547', materialType: 'concrete' },
+  { id: 'wm_2e_lintel', x: -13.2, y: 6.82, z: 10, w: 0.45, h: 0.76, d: 12.0, color: '#221c33', materialType: 'wall' },
   // South Wall solid on 2nd floor
-  { id: 'wm_2s_wall', x: -20, y: 5.45, z: 15.8, w: 13.8, h: 3.5, d: 0.5, color: '#221c33', materialType: 'wall' },
-  // Roof Canopy
-  { id: 'wm_roof', x: -20, y: 7.35, z: 10, w: 14.8, h: 0.35, d: 13, color: '#111827', materialType: 'metal' },
+  { id: 'wm_2s_wall', x: -20, y: 5.35, z: 15.8, w: 13.1, h: 3.7, d: 0.5, color: '#221c33', materialType: 'wall' },
+  // Roof Canopy (sits flush at y=7.2..7.55)
+  { id: 'wm_roof', x: -20, y: 7.375, z: 10, w: 14.8, h: 0.35, d: 13, color: '#111827', materialType: 'metal' },
 ];
 
 export const MAP_RAMPS: MapRamp[] = [

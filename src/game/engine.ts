@@ -156,7 +156,7 @@ interface PBRTextureSet {
 const BOT_NAMES_CT = ['Viper', 'Frost', 'Kestrel', 'Aegis', 'Cipher'];
 const BOT_NAMES_T = ['Raze', 'Dune', 'Kobra', 'Sable', 'Apex'];
 
-const PLAYER_RADIUS = 0.4;
+const PLAYER_RADIUS = 0.46;
 const STAND_EYE_HEIGHT = 1.62;
 const CROUCH_EYE_HEIGHT = 1.08;
 const GRAVITY = 21;
@@ -1157,7 +1157,6 @@ export class GameEngine {
       trunk.castShadow = true;
       trunk.receiveShadow = true;
       group.add(trunk);
-      this.mapColliders.push(trunk);
 
       // 3 angled secondary branches
       for (let b = 0; b < 3; b++) {
@@ -1222,7 +1221,6 @@ export class GameEngine {
       mainRock.castShadow = true;
       mainRock.receiveShadow = true;
       group.add(mainRock);
-      this.mapColliders.push(mainRock);
 
       // 2 satellite stones for natural cluster look
       for (let s = 0; s < 2; s++) {
@@ -2229,7 +2227,7 @@ export class GameEngine {
   ): void {
     const wep = WEAPONS[weaponId];
     this.raycaster.set(origin, direction);
-    this.raycaster.near = 0.01;
+    this.raycaster.near = 0.0;
     this.raycaster.far = wep.range;
 
     const wallHits = this.raycaster.intersectObjects(this.mapColliders, false);
@@ -2260,7 +2258,7 @@ export class GameEngine {
         const capsuleHeight = isTargetCrouched ? 1.24 : 1.78;
         const headMinY = isTargetCrouched ? 0.96 : 1.44;
         const limbMaxY = isTargetCrouched ? 0.48 : 0.72;
-        const bodyRadius = 0.42;
+        const bodyRadius = 0.34;
         const ox = origin.x - actor.pos.x;
         const oz = origin.z - actor.pos.z;
 
@@ -2375,9 +2373,27 @@ export class GameEngine {
       }
     } else if (resolvedHit) {
       const { playerId, hitZone } = resolvedHit;
-      this.spawnSparks(resolvedHit.point, 0xef4444);
       const victim = this.actors.get(playerId);
       if (victim) {
+        // Explicit center-of-body wall check: reject hit if BOTH chest & head center are behind a wall
+        const vCrouched = victim.animState === 'crouch' || victim.animState === 'plant';
+        const isLineClearToY = (targetY: number): boolean => {
+          const vx = victim.pos.x - origin.x;
+          const vy = targetY - origin.y;
+          const vz = victim.pos.z - origin.z;
+          const vDist = Math.hypot(vx, vy, vz);
+          if (vDist < 0.05) return true;
+          const hitD = raycastMapBoxes(origin.x, origin.y, origin.z, vx / vDist, vy / vDist, vz / vDist, vDist);
+          return hitD >= vDist - 0.12;
+        };
+        const chestClear = isLineClearToY(victim.pos.y + (vCrouched ? 0.85 : 1.32));
+        const headClear = isLineClearToY(victim.pos.y + (vCrouched ? 1.12 : 1.56));
+        if (!chestClear && !headClear) {
+          this.spawnSparks(resolvedHit.point, 0x38bdf8);
+          return;
+        }
+
+        this.spawnSparks(resolvedHit.point, 0xef4444);
         if (this.cfg.mode === 'client') {
           this.net.sendToHost({
             type: 'hit_report',
@@ -2644,31 +2660,6 @@ export class GameEngine {
         else pos.z = maxZ;
       }
     }
-
-    // Circular collision against tree trunks & boulders
-    if (pos.y < 2.2) {
-      for (const t of ENV_TREES) {
-        const minR = t.trunkRadius + PLAYER_RADIUS + 0.12;
-        const dx = pos.x - t.x;
-        const dz = pos.z - t.z;
-        const dist = Math.hypot(dx, dz);
-        if (dist < minR && dist > 0.001) {
-          pos.x = t.x + (dx / dist) * minR;
-          pos.z = t.z + (dz / dist) * minR;
-        }
-      }
-      for (const r of ENV_ROCKS) {
-        if (pos.y >= r.height) continue;
-        const minR = r.radius * 0.92 + PLAYER_RADIUS;
-        const dx = pos.x - r.x;
-        const dz = pos.z - r.z;
-        const dist = Math.hypot(dx, dz);
-        if (dist < minR && dist > 0.001) {
-          pos.x = r.x + (dx / dist) * minR;
-          pos.z = r.z + (dz / dist) * minR;
-        }
-      }
-    }
   }
 
   private handlePacket(packet: NetPacket, fromPeerId: string): void {
@@ -2735,7 +2726,22 @@ export class GameEngine {
         const attacker = this.actors.get(packet.attackerId);
         const victim = this.actors.get(packet.victimId);
         if (attacker && victim) {
-          this.applyDamage(attacker, victim, packet.weaponId, packet.hitZone, packet.distance);
+          const aCrouch = attacker.animState === 'crouch' || attacker.animState === 'plant';
+          const vCrouch = victim.animState === 'crouch' || victim.animState === 'plant';
+          const ox = attacker.pos.x;
+          const oy = attacker.pos.y + (aCrouch ? 1.15 : 1.5);
+          const oz = attacker.pos.z;
+          const isClear = (ty: number) => {
+            const dx = victim.pos.x - ox;
+            const dy = ty - oy;
+            const dz = victim.pos.z - oz;
+            const d = Math.hypot(dx, dy, dz);
+            if (d < 0.05) return true;
+            return raycastMapBoxes(ox, oy, oz, dx / d, dy / d, dz / d, d) >= d - 0.12;
+          };
+          if (isClear(victim.pos.y + (vCrouch ? 0.85 : 1.32)) || isClear(victim.pos.y + (vCrouch ? 1.12 : 1.56))) {
+            this.applyDamage(attacker, victim, packet.weaponId, packet.hitZone, packet.distance);
+          }
         }
       } else if (packet.type === 'utility') {
         const vel = packet.vel ? new THREE.Vector3(packet.vel.x, packet.vel.y, packet.vel.z) : new THREE.Vector3(0, 2, 0);

@@ -195,9 +195,9 @@ export class BotAI {
     if (dist < 0.1) return true;
     dir.normalize();
 
-    // 1. Exact analytical wall/crate/slab occlusion check (blocks inside-wall & thin-wall peeks)
+    // 1. Exact analytical wall/crate/slab occlusion check (strict margin blocks corner peeking through walls)
     const boxDist = raycastMapBoxes(start.x, start.y, start.z, dir.x, dir.y, dir.z, dist);
-    if (boxDist < dist - 0.15) {
+    if (boxDist < dist - 0.08) {
       return false;
     }
 
@@ -208,10 +208,10 @@ export class BotAI {
       }
     }
 
-    // 3. Mesh collider check (trees, rocks, etc.)
+    // 3. Mesh collider check (structural walls/pillars)
     this.raycaster.set(start, dir);
     this.raycaster.near = 0.02;
-    this.raycaster.far = Math.max(0.05, dist - 0.15);
+    this.raycaster.far = Math.max(0.05, dist - 0.08);
     const hits = this.raycaster.intersectObjects(colliders, false);
     return hits.length === 0;
   }
@@ -562,6 +562,10 @@ export class BotAI {
           mx += backX * 0.58;
           mz += backZ * 0.58;
         }
+      } else if (nearestDist > wep.range * 0.92) {
+        // Enemy is outside this weapon's effective range (e.g. pistol vs distant target): close the gap!
+        mx += (dx / Math.max(0.1, nearestDist)) * 0.85;
+        mz += (dz / Math.max(0.1, nearestDist)) * 0.85;
       }
 
       if (Math.hypot(mx, mz) > 0.05) {

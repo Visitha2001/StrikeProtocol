@@ -358,6 +358,7 @@ export function BuyMenu({ onBuy, onClose }: BuyMenuProps) {
               {selWeapon && selWeapon.damage > 0 && (
                 <div className="space-y-2.5 border-t border-slate-800 pt-3.5">
                   <StatBar label="Damage" value={(selWeapon.damage / 115) * 100} color="bg-amber-400" />
+                  <StatBar label="Range" value={(selWeapon.range / 120) * 100} color="bg-rose-400" />
                   <StatBar label="Fire Rate" value={(selWeapon.fireRateRpm / 850) * 100} color="bg-sky-400" />
                   <StatBar label="Accuracy" value={(1 - selWeapon.baseSpread * 55) * 100} color="bg-emerald-400" />
                   <StatBar label="Armor Pen" value={selWeapon.armorPenetration * 100} color="bg-purple-400" />
