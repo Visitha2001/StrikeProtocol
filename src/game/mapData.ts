@@ -306,10 +306,12 @@ export const SPAWN_POINTS: Record<'CT' | 'T', Vec3[]> = {
 };
 
 export const BOT_WAYPOINTS: Waypoint[] = [
-  { id: 'ct_base', x: 0, z: -30, neighbors: ['ct_mid', 'ct_a', 'ct_b'], tag: 'ct_spawn' },
-  { id: 'ct_a', x: 18, z: -24, neighbors: ['ct_base', 'ct_mid', 'site_a'], tag: 'lane' },
-  { id: 'ct_b', x: -18, z: -24, neighbors: ['ct_base', 'ct_mid', 'site_b'], tag: 'lane' },
-  { id: 'ct_mid', x: 0, z: -22, neighbors: ['ct_base', 'mid_n', 'ct_a', 'ct_b'], tag: 'mid' },
+  { id: 'ct_base', x: 0, z: -30, neighbors: ['ct_exit_e', 'ct_exit_w'], tag: 'ct_spawn' },
+  { id: 'ct_exit_e', x: 9.5, z: -28.5, neighbors: ['ct_base', 'ct_mid', 'ct_a'], tag: 'ct_spawn' },
+  { id: 'ct_exit_w', x: -9.5, z: -28.5, neighbors: ['ct_base', 'ct_mid', 'ct_b'], tag: 'ct_spawn' },
+  { id: 'ct_a', x: 18, z: -24, neighbors: ['ct_exit_e', 'ct_mid', 'site_a'], tag: 'lane' },
+  { id: 'ct_b', x: -18, z: -24, neighbors: ['ct_exit_w', 'ct_mid', 'site_b'], tag: 'lane' },
+  { id: 'ct_mid', x: 0, z: -22, neighbors: ['ct_exit_e', 'ct_exit_w', 'mid_n', 'ct_a', 'ct_b'], tag: 'mid' },
 
   { id: 'site_a', x: 22.8, z: -11, neighbors: ['ct_a', 'a_short', 'a_long_n'], tag: 'siteA' },
   { id: 'a_short', x: 11.2, z: -10, neighbors: ['site_a', 'mid_a_n', 'a_long_n'], tag: 'lane' },
@@ -328,14 +330,96 @@ export const BOT_WAYPOINTS: Waypoint[] = [
   { id: 't_mid', x: 0, z: 18.5, neighbors: ['mid_s_e', 'mid_s_w', 'mid_a_s', 'mid_b_s'], tag: 'mid' },
 
   { id: 'mid_a_n', x: 10.5, z: 1, neighbors: ['a_short', 'a_long_n', 'mid_n', 'mid_s', 'mid_s_e', 'mid_a_s'], tag: 'lane' },
-  { id: 'mid_a_s', x: 10.5, z: 18.8, neighbors: ['mid_a_n', 'mid_s_e', 't_mid', 'a_long_s', 't_a'], tag: 'lane' },
+  { id: 'mid_a_s', x: 10.5, z: 18.8, neighbors: ['mid_a_n', 'mid_s_e', 't_mid', 'a_long_s', 't_a', 't_exit_e'], tag: 'lane' },
   { id: 'mid_b_n', x: -10.5, z: 1, neighbors: ['b_short', 'b_door', 'mid_n', 'mid_s', 'mid_s_w', 'mid_b_s'], tag: 'lane' },
-  { id: 'mid_b_s', x: -10.5, z: 18.8, neighbors: ['mid_b_n', 'mid_s_w', 't_mid', 'b_tun_s', 't_b'], tag: 'lane' },
+  { id: 'mid_b_s', x: -10.5, z: 18.8, neighbors: ['mid_b_n', 'mid_s_w', 't_mid', 'b_tun_s', 't_b', 't_exit_w'], tag: 'lane' },
 
-  { id: 't_a', x: 19, z: 26.5, neighbors: ['a_long_s', 'mid_a_s', 't_base'], tag: 'lane' },
-  { id: 't_b', x: -19, z: 26.5, neighbors: ['b_tun_s', 'mid_b_s', 't_base'], tag: 'lane' },
-  { id: 't_base', x: 0, z: 31, neighbors: ['t_a', 't_b'], tag: 't_spawn' },
+  { id: 't_a', x: 19, z: 26.5, neighbors: ['a_long_s', 'mid_a_s', 't_exit_e'], tag: 'lane' },
+  { id: 't_b', x: -19, z: 26.5, neighbors: ['b_tun_s', 'mid_b_s', 't_exit_w'], tag: 'lane' },
+  { id: 't_exit_e', x: 10.5, z: 29, neighbors: ['t_base', 't_a', 'mid_a_s'], tag: 't_spawn' },
+  { id: 't_exit_w', x: -10.5, z: 29, neighbors: ['t_base', 't_b', 'mid_b_s'], tag: 't_spawn' },
+  { id: 't_base', x: 0, z: 31, neighbors: ['t_exit_e', 't_exit_w'], tag: 't_spawn' },
 ];
+
+/**
+ * Exact analytical ray-vs-AABB intersection against every collidable wall, crate, and floor slab.
+ * Returns distance `t` in [0, maxDist] to the nearest hit, or `maxDist` if unobstructed.
+ * If the ray origin lies INSIDE a solid box, returns `0` immediately so nothing can ever shoot from inside a wall.
+ */
+export function raycastMapBoxes(
+  ox: number,
+  oy: number,
+  oz: number,
+  dx: number,
+  dy: number,
+  dz: number,
+  maxDist: number
+): number {
+  let closest = maxDist;
+
+  for (let i = 0; i < COLLIDABLE_BOXES.length; i++) {
+    const b = COLLIDABLE_BOXES[i];
+    const minX = b.x - b.w * 0.5;
+    const maxX = b.x + b.w * 0.5;
+    const minY = b.y - b.h * 0.5;
+    const maxY = b.y + b.h * 0.5;
+    const minZ = b.z - b.d * 0.5;
+    const maxZ = b.z + b.d * 0.5;
+
+    // Origin strictly inside box -> blocked immediately
+    if (ox >= minX && ox <= maxX && oy >= minY && oy <= maxY && oz >= minZ && oz <= maxZ) {
+      return 0;
+    }
+
+    let tMin = 0;
+    let tMax = closest;
+
+    // X slab
+    if (Math.abs(dx) < 1e-8) {
+      if (ox < minX || ox > maxX) continue;
+    } else {
+      const inv = 1 / dx;
+      let t1 = (minX - ox) * inv;
+      let t2 = (maxX - ox) * inv;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+      if (t1 > tMin) tMin = t1;
+      if (t2 < tMax) tMax = t2;
+      if (tMin > tMax) continue;
+    }
+
+    // Y slab
+    if (Math.abs(dy) < 1e-8) {
+      if (oy < minY || oy > maxY) continue;
+    } else {
+      const inv = 1 / dy;
+      let t1 = (minY - oy) * inv;
+      let t2 = (maxY - oy) * inv;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+      if (t1 > tMin) tMin = t1;
+      if (t2 < tMax) tMax = t2;
+      if (tMin > tMax) continue;
+    }
+
+    // Z slab
+    if (Math.abs(dz) < 1e-8) {
+      if (oz < minZ || oz > maxZ) continue;
+    } else {
+      const inv = 1 / dz;
+      let t1 = (minZ - oz) * inv;
+      let t2 = (maxZ - oz) * inv;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+      if (t1 > tMin) tMin = t1;
+      if (t2 < tMax) tMax = t2;
+      if (tMin > tMax) continue;
+    }
+
+    if (tMin >= 0 && tMin < closest) {
+      closest = tMin;
+    }
+  }
+
+  return closest;
+}
 
 export function getBombSiteAt(x: number, z: number): 'A' | 'B' | null {
   for (const site of BOMB_SITES) {

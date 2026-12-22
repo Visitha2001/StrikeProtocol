@@ -17,6 +17,7 @@ import {
   MaterialType,
   NEON_SIGNS,
   NeonSign,
+  raycastMapBoxes,
   SPAWN_POINTS,
 } from './mapData';
 import { MultiplayerManager } from './network';
@@ -456,6 +457,8 @@ export class GameEngine {
   private readonly skyMaterial: THREE.ShaderMaterial;
   private readonly flashlight: THREE.SpotLight;
   private readonly ambientNeonLights: { light: THREE.PointLight; nightIntensity: number }[] = [];
+  private readonly nightNeonStrips: { mat: THREE.MeshBasicMaterial; baseOpacity: number; phase: number }[] = [];
+  private neonPulseTime = 0;
   private readonly sound = new SoundEngine();
   private readonly botAI = new BotAI();
   private readonly net: MultiplayerManager;
@@ -880,16 +883,209 @@ export class GameEngine {
       this.scene.add(createNeonSignMesh(sign));
     }
 
-    // Vibrant interior & street cyberpunk lighting (ramps up smoothly as night falls)
+    // Nighttime Cyberpunk Wall-Bottom Neon Strip Lights + Under-Floor Glow Pools (Blue & Red)
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x0b1020, roughness: 0.45, metalness: 0.72 });
+    const glowCanvas = document.createElement('canvas');
+    glowCanvas.width = 64;
+    glowCanvas.height = 128;
+    const gCtx = glowCanvas.getContext('2d')!;
+    const grad = gCtx.createLinearGradient(0, 0, 0, 128);
+    grad.addColorStop(0.0, 'rgba(255,255,255,0.0)');
+    grad.addColorStop(0.32, 'rgba(255,255,255,0.55)');
+    grad.addColorStop(0.5, 'rgba(255,255,255,1.0)');
+    grad.addColorStop(0.68, 'rgba(255,255,255,0.55)');
+    grad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+    gCtx.fillStyle = grad;
+    gCtx.fillRect(0, 0, 64, 128);
+    const floorGlowTex = new THREE.CanvasTexture(glowCanvas);
+
+    let stripIdx = 0;
+    const addFloorGlowStrip = (
+      x: number,
+      z: number,
+      length: number,
+      width: number,
+      axis: 'x' | 'z',
+      colorHex: number,
+      baseOpacity = 0.85,
+      y = 0.045
+    ): void => {
+      const geo = new THREE.PlaneGeometry(length, width);
+      const mat = new THREE.MeshBasicMaterial({
+        map: floorGlowTex,
+        color: colorHex,
+        transparent: true,
+        opacity: 0.0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.rotation.order = 'YXZ';
+      mesh.rotation.x = -Math.PI / 2;
+      if (axis === 'z') mesh.rotation.y = Math.PI / 2;
+      mesh.position.set(x, y, z);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.nightNeonStrips.push({ mat, baseOpacity, phase: stripIdx * 0.5 });
+      stripIdx += 1;
+    };
+
+    const addWallNeonStrip = (
+      x: number,
+      z: number,
+      length: number,
+      axis: 'x' | 'z',
+      colorHex: number,
+      y = 0.14
+    ): void => {
+      const railGeo = axis === 'x' ? new THREE.BoxGeometry(length, 0.09, 0.055) : new THREE.BoxGeometry(0.055, 0.09, length);
+      const rail = new THREE.Mesh(railGeo, railMat);
+      rail.position.set(x, y - 0.055, z);
+      this.scene.add(rail);
+
+      const ledGeo = axis === 'x' ? new THREE.BoxGeometry(length, 0.16, 0.095) : new THREE.BoxGeometry(0.095, 0.16, length);
+      const ledMat = new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.0,
+      });
+      const led = new THREE.Mesh(ledGeo, ledMat);
+      led.position.set(x, y, z);
+      led.visible = false;
+      this.scene.add(led);
+      this.nightNeonStrips.push({ mat: ledMat, baseOpacity: 1.0, phase: stripIdx * 0.7 });
+      stripIdx += 1;
+
+      // Bright additive floor-spill glow directly under every wall-bottom strip
+      addFloorGlowStrip(x, z, length + 0.6, 2.35, axis, colorHex, 0.82, 0.045);
+    };
+
+    const addNeonSconce = (x: number, y: number, z: number, colorHex: number): void => {
+      const housing = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.2, 0.16), railMat);
+      housing.position.set(x, y, z);
+      this.scene.add(housing);
+
+      const tubeMat = new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.0,
+      });
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.0, 10), tubeMat);
+      tube.position.set(x, y, z);
+      tube.visible = false;
+      this.scene.add(tube);
+      this.nightNeonStrips.push({ mat: tubeMat, baseOpacity: 1.0, phase: stripIdx * 0.9 });
+      stripIdx += 1;
+    };
+
+    const BLUE = 0x00e5ff;
+    const RED = 0xff1744;
+
+    // Outer perimeter walls (bottom LED strips)
+    addWallNeonStrip(0, -37.9, 62, 'x', BLUE);
+    addWallNeonStrip(0, 37.9, 62, 'x', RED);
+    addWallNeonStrip(-31.9, -18.5, 36, 'z', BLUE);
+    addWallNeonStrip(-31.9, 18.5, 36, 'z', RED);
+    addWallNeonStrip(31.9, -18.5, 36, 'z', BLUE);
+    addWallNeonStrip(31.9, 18.5, 36, 'z', RED);
+
+    // Mid corridor dividers & door bottoms (alternating red/blue)
+    addWallNeonStrip(-7.52, -14, 14.8, 'z', BLUE);
+    addWallNeonStrip(-9.48, -14, 14.8, 'z', RED);
+    addWallNeonStrip(7.52, -14, 14.8, 'z', RED);
+    addWallNeonStrip(9.48, -14, 14.8, 'z', BLUE);
+    addWallNeonStrip(-3.8, -1.9, 4.3, 'x', BLUE);
+    addWallNeonStrip(3.8, -1.9, 4.3, 'x', RED);
+
+    // Dual-floor building CYBER MART (blue strips)
+    addWallNeonStrip(27.12, 10, 11.8, 'z', BLUE);
+    addWallNeonStrip(12.88, 6.25, 4.3, 'z', BLUE);
+    addWallNeonStrip(12.88, 13.75, 4.3, 'z', BLUE);
+    addWallNeonStrip(15.5, 3.88, 4.8, 'x', BLUE);
+    addWallNeonStrip(24.4, 3.88, 4.6, 'x', BLUE);
+    addWallNeonStrip(15.5, 16.12, 4.8, 'x', BLUE);
+    addWallNeonStrip(24.4, 16.12, 4.6, 'x', BLUE);
+
+    // Dual-floor building NEO-09 (red strips)
+    addWallNeonStrip(-27.12, 10, 11.8, 'z', RED);
+    addWallNeonStrip(-12.88, 6.25, 4.3, 'z', RED);
+    addWallNeonStrip(-12.88, 13.75, 4.3, 'z', RED);
+    addWallNeonStrip(-15.5, 3.88, 4.8, 'x', RED);
+    addWallNeonStrip(-24.4, 3.88, 4.6, 'x', RED);
+    addWallNeonStrip(-15.5, 16.12, 4.8, 'x', RED);
+    addWallNeonStrip(-24.4, 16.12, 4.6, 'x', RED);
+
+    // Spawn cover walls & pillars
+    addWallNeonStrip(0, 23.14, 9.2, 'x', RED);
+    addWallNeonStrip(0, 24.86, 9.2, 'x', RED);
+    addWallNeonStrip(-12, -27.54, 2.7, 'x', BLUE);
+    addWallNeonStrip(12, -27.54, 2.7, 'x', BLUE);
+
+    // Vertical neon wall sconces anchoring the red & blue night lighting
+    const sconces: [number, number, number, number][] = [
+      [-12, 2.4, -27.5, BLUE],
+      [12, 2.4, -27.5, BLUE],
+      [-4.6, 2.4, 24.8, RED],
+      [4.6, 2.4, 24.8, RED],
+      [-7.4, 2.6, -10, BLUE],
+      [7.4, 2.6, -10, RED],
+      [12.75, 2.6, 15.6, BLUE],
+      [27.25, 2.6, 15.6, BLUE],
+      [-12.75, 2.6, 15.6, RED],
+      [-27.25, 2.6, 15.6, RED],
+      [31.7, 2.6, 24, RED],
+      [-31.7, 2.6, 24, RED],
+    ];
+    for (const [sx, sy, sz, scol] of sconces) {
+      addNeonSconce(sx, sy, sz, scol);
+    }
+
+    // Recessed under-floor cyberpunk light channels along main lanes, spawns & buildings
+    const addUnderFloorChannel = (x: number, z: number, length: number, axis: 'x' | 'z', colorHex: number): void => {
+      const coreGeo = axis === 'x' ? new THREE.BoxGeometry(length, 0.03, 0.14) : new THREE.BoxGeometry(0.14, 0.03, length);
+      const coreMat = new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.0,
+      });
+      const core = new THREE.Mesh(coreGeo, coreMat);
+      core.position.set(x, 0.025, z);
+      core.visible = false;
+      this.scene.add(core);
+      this.nightNeonStrips.push({ mat: coreMat, baseOpacity: 1.0, phase: stripIdx * 0.4 });
+      stripIdx += 1;
+
+      addFloorGlowStrip(x, z, length + 0.8, 2.8, axis, colorHex, 0.78, 0.04);
+    };
+
+    addUnderFloorChannel(-3.8, 1.0, 34, 'z', BLUE);   // Mid left channel
+    addUnderFloorChannel(3.8, 1.0, 34, 'z', RED);     // Mid right channel
+    addUnderFloorChannel(0, -31.0, 28, 'x', BLUE);    // CT spawn plaza strip
+    addUnderFloorChannel(0, 31.0, 28, 'x', RED);      // T spawn plaza strip
+    addUnderFloorChannel(20.0, 10.0, 11.0, 'x', BLUE); // CYBER MART entrance & interior floor trim
+    addUnderFloorChannel(-20.0, 10.0, 11.0, 'x', RED); // NEO-09 entrance & interior floor trim
+
+    // Vibrant interior & cyberpunk red/blue street lighting (brighter lower pools with softer decay)
     const lights: [number, number, number, number, number, number][] = [
-      [20, 2.8, 10, 0x22d3ee, 2.8, 18],  // CYBER MART 1F
-      [20, 6.2, 10, 0x38bdf8, 2.6, 18],  // CYBER MART 2F
-      [-20, 2.8, 10, 0xf43f5e, 2.8, 18], // NEO-09 1F
-      [-20, 6.2, 10, 0xec4899, 2.6, 18], // NEO-09 2F
-      [0, 5.5, 0, 0x8b5cf6, 2.8, 24],    // Mid Neon Plaza
+      [20, 1.9, 10, 0x00e5ff, 22, 30],     // CYBER MART 1F (blue)
+      [20, 5.6, 10, 0x38bdf8, 18, 28],     // CYBER MART 2F (blue)
+      [-20, 1.9, 10, 0xff1744, 22, 30],    // NEO-09 1F (red)
+      [-20, 5.6, 10, 0xf43f5e, 18, 28],    // NEO-09 2F (red)
+      [0, 2.1, -30, 0x00e5ff, 28, 36],     // CT Spawn (blue)
+      [0, 2.1, 30, 0xff1744, 28, 36],      // T Spawn (red)
+      [-5.5, 1.8, -14, 0x00e5ff, 24, 32],  // Mid North (blue)
+      [5.5, 1.8, 12, 0xff1744, 24, 32],    // Mid South (red)
+      [11.8, 1.5, 10, 0x00e5ff, 20, 28],   // CYBER MART West Alley (blue)
+      [28.5, 1.5, 10, 0x00e5ff, 20, 28],   // CYBER MART East Alley (blue)
+      [-11.8, 1.5, 10, 0xff1744, 20, 28],  // NEO-09 East Alley (red)
+      [-28.5, 1.5, 10, 0xff1744, 20, 28],  // NEO-09 West Alley (red)
+      [28.5, 1.8, 24, 0xff1744, 22, 30],   // A-Long South (red)
+      [-28.5, 1.8, 24, 0xff1744, 22, 30],  // B-Tunnel South (red)
+      [27, 2.0, -14, 0xff1744, 20, 28],    // Site A Flank (red)
+      [-27, 2.0, -14, 0x00e5ff, 20, 28],   // Site B Flank (blue)
     ];
     for (const [lx, ly, lz, col, intensity, dist] of lights) {
-      const pl = new THREE.PointLight(col, 0.4, dist);
+      const pl = new THREE.PointLight(col, 0.0, dist, 1.15);
       pl.position.set(lx, ly, lz);
       this.scene.add(pl);
       this.ambientNeonLights.push({ light: pl, nightIntensity: intensity });
@@ -898,10 +1094,10 @@ export class GameEngine {
     // Site A & B beacons
     for (const site of BOMB_SITES) {
       const lampColor = site.id === 'A' ? 0xf59e0b : 0x22d3ee;
-      const beacon = new THREE.PointLight(lampColor, 0.5, 24);
-      beacon.position.set(site.center.x, 5.2, site.center.z);
+      const beacon = new THREE.PointLight(lampColor, 0.0, 32, 1.15);
+      beacon.position.set(site.center.x, 4.4, site.center.z);
       this.scene.add(beacon);
-      this.ambientNeonLights.push({ light: beacon, nightIntensity: 3.2 });
+      this.ambientNeonLights.push({ light: beacon, nightIntensity: 22 });
     }
 
     // Stylized 3D Trees (bark trunk, angled branches, layered foliage clusters, concrete planter ring)
@@ -1080,6 +1276,8 @@ export class GameEngine {
         id,
         team,
         pos: actor.pos,
+        velX: 0,
+        velZ: 0,
         yaw: actor.yaw,
         pitch: 0,
         alive: true,
@@ -1111,6 +1309,10 @@ export class GameEngine {
         postPlantSpotId: null,
         meleeCooldown: 0,
         crouchTimer: 0,
+        crouching: false,
+        openingGoalId: null,
+        openingDone: false,
+        skillRating: 0.5,
       };
     }
 
@@ -1174,7 +1376,21 @@ export class GameEngine {
 
     let ctIdx = 0;
     let tIdx = 0;
+    let ctBotSlot = 0;
+    let tBotSlot = 0;
     let bombAssigned = false;
+
+    // Decide T team attack site once so carrier & escort spread toward coordinated lanes
+    const roundAttackSite: 'A' | 'B' = Math.random() < 0.5 ? 'A' : 'B';
+    const ctOpeningLanes =
+      roundNum % 2 === 0
+        ? ['site_a', 'site_b', 'mid_n', 'a_short', 'b_short']
+        : ['site_b', 'site_a', 'mid_n', 'b_short', 'a_short'];
+    const tOpeningLanes =
+      roundAttackSite === 'A'
+        ? ['a_long_n', 'mid_s_e', 'site_a', 'mid_b_n', 'b_door']
+        : ['b_door', 'mid_s_w', 'site_b', 'mid_a_n', 'a_long_n'];
+    const hasRemoteHumans = Array.from(this.actors.values()).some((a) => !a.isBot && !a.isLocal);
 
     for (const actor of this.actors.values()) {
       const spawns = SPAWN_POINTS[actor.team];
@@ -1248,7 +1464,34 @@ export class GameEngine {
         actor.botState.postPlantSpotId = null;
         actor.botState.meleeCooldown = 0;
         actor.botState.crouchTimer = 0;
-        actor.botState.preferredSite = Math.random() < 0.5 ? 'A' : 'B';
+        actor.botState.crouching = false;
+        actor.botState.preferredSite = actor.team === 'T' ? roundAttackSite : Math.random() < 0.5 ? 'A' : 'B';
+        actor.botState.skillRating = hasRemoteHumans
+          ? 0.5
+          : actor.team === this.cfg.team
+          ? 0.6
+          : 0.4;
+
+        // Assign distinct opening lane & clean spawn-exit path so bots NEVER linger or die in spawn
+        const goalId =
+          actor.team === 'CT'
+            ? ctOpeningLanes[ctBotSlot++ % ctOpeningLanes.length]
+            : actor.hasBomb
+            ? roundAttackSite === 'A'
+              ? 'site_a'
+              : 'site_b'
+            : tOpeningLanes[tBotSlot++ % tOpeningLanes.length];
+        actor.botState.openingGoalId = goalId;
+        actor.botState.openingDone = false;
+        const exitWpId =
+          actor.team === 'CT'
+            ? actor.pos.x >= 0
+              ? 'ct_exit_e'
+              : 'ct_exit_w'
+            : actor.pos.x >= 0
+            ? 't_exit_e'
+            : 't_exit_w';
+        actor.botState.path = this.botAI.findPath(exitWpId, goalId);
 
         const choice = this.botAI.decideBuy(actor.botState);
         if (choice) this.applyBuy(actor, choice);
@@ -1924,11 +2167,13 @@ export class GameEngine {
   ): void {
     const wep = WEAPONS[weaponId];
     this.raycaster.set(origin, direction);
-    this.raycaster.near = 0.1;
+    this.raycaster.near = 0.01;
     this.raycaster.far = wep.range;
 
     const wallHits = this.raycaster.intersectObjects(this.mapColliders, false);
-    const maxDist = wallHits.length > 0 ? wallHits[0].distance : wep.range;
+    const meshWallDist = wallHits.length > 0 ? wallHits[0].distance : wep.range;
+    const aabbDist = raycastMapBoxes(origin.x, origin.y, origin.z, direction.x, direction.y, direction.z, wep.range);
+    const maxDist = Math.min(meshWallDist, aabbDist);
 
     const enemyMeshes: THREE.Object3D[] = [];
     for (const actor of this.actors.values()) {
@@ -1937,60 +2182,64 @@ export class GameEngine {
     }
 
     const playerHits = this.raycaster.intersectObjects(enemyMeshes, false);
-    const firstMeshHit = playerHits.find((h) => h.distance <= maxDist);
+    const firstMeshHit = aabbDist <= 0.05 ? undefined : playerHits.find((h) => h.distance <= maxDist - 0.04);
 
-    // Analytical ray-vs-cylinder/capsule check against every living enemy
-    // (guarantees 100% reliable hit detection against the local player & moving bots)
+    // Crouch-aware analytical ray-vs-cylinder/capsule check against every living enemy
     let capsuleHit: { distance: number; point: THREE.Vector3; playerId: string; hitZone: HitZone } | null = null;
-    const dx = direction.x;
-    const dy = direction.y;
-    const dz = direction.z;
-    const a2d = dx * dx + dz * dz;
+    if (aabbDist > 0.05) {
+      const dx = direction.x;
+      const dy = direction.y;
+      const dz = direction.z;
+      const a2d = dx * dx + dz * dz;
 
-    for (const actor of this.actors.values()) {
-      if (!actor.alive || actor.id === shooter.id || actor.team === shooter.team) continue;
-      const bodyRadius = 0.42;
-      const ox = origin.x - actor.pos.x;
-      const oz = origin.z - actor.pos.z;
+      for (const actor of this.actors.values()) {
+        if (!actor.alive || actor.id === shooter.id || actor.team === shooter.team) continue;
+        const isTargetCrouched = actor.animState === 'crouch' || actor.animState === 'plant';
+        const capsuleHeight = isTargetCrouched ? 1.24 : 1.78;
+        const headMinY = isTargetCrouched ? 0.96 : 1.44;
+        const limbMaxY = isTargetCrouched ? 0.48 : 0.72;
+        const bodyRadius = 0.42;
+        const ox = origin.x - actor.pos.x;
+        const oz = origin.z - actor.pos.z;
 
-      let tMin = Infinity;
-      if (a2d > 0.00001) {
-        const b2d = 2 * (ox * dx + oz * dz);
-        const c2d = ox * ox + oz * oz - bodyRadius * bodyRadius;
-        const disc = b2d * b2d - 4 * a2d * c2d;
-        if (disc >= 0) {
-          const sqrtD = Math.sqrt(disc);
-          const t0 = (-b2d - sqrtD) / (2 * a2d);
-          const t1 = (-b2d + sqrtD) / (2 * a2d);
-          const candidates = [t0, t1];
-          for (const t of candidates) {
-            if (t >= 0.1 && t <= maxDist && t < tMin) {
-              const hy = origin.y + dy * t;
-              if (hy >= actor.pos.y && hy <= actor.pos.y + 1.8) {
-                tMin = t;
+        let tMin = Infinity;
+        if (a2d > 0.00001) {
+          const b2d = 2 * (ox * dx + oz * dz);
+          const c2d = ox * ox + oz * oz - bodyRadius * bodyRadius;
+          const disc = b2d * b2d - 4 * a2d * c2d;
+          if (disc >= 0) {
+            const sqrtD = Math.sqrt(disc);
+            const t0 = (-b2d - sqrtD) / (2 * a2d);
+            const t1 = (-b2d + sqrtD) / (2 * a2d);
+            for (const t of [t0, t1]) {
+              if (t >= 0.05 && t <= maxDist - 0.04 && t < tMin) {
+                const hy = origin.y + dy * t;
+                if (hy >= actor.pos.y && hy <= actor.pos.y + capsuleHeight) {
+                  tMin = t;
+                }
               }
             }
           }
+        } else if (ox * ox + oz * oz <= bodyRadius * bodyRadius && Math.abs(dy) > 0.0001) {
+          const tBot = (actor.pos.y - origin.y) / dy;
+          const tTop = (actor.pos.y + capsuleHeight - origin.y) / dy;
+          const t = Math.min(tBot, tTop);
+          if (t >= 0.05 && t <= maxDist - 0.04) tMin = t;
         }
-      } else if (ox * ox + oz * oz <= bodyRadius * bodyRadius && Math.abs(dy) > 0.0001) {
-        const tBot = (actor.pos.y - origin.y) / dy;
-        const tTop = (actor.pos.y + 1.8 - origin.y) / dy;
-        const t = Math.min(tBot, tTop);
-        if (t >= 0.1 && t <= maxDist) tMin = t;
-      }
 
-      if (tMin <= maxDist && (!capsuleHit || tMin < capsuleHit.distance)) {
-        const hitPt = origin.clone().addScaledVector(direction, tMin);
-        const relY = hitPt.y - actor.pos.y;
-        let hitZone: HitZone = 'body';
-        if (relY >= 1.44) {
-          const headDist = Math.hypot(hitPt.x - actor.pos.x, hitPt.z - actor.pos.z);
-          if (headDist <= 0.28) hitZone = 'head';
-          else continue;
-        } else if (relY < 0.72) {
-          hitZone = 'limb';
+        if (tMin <= maxDist - 0.04 && (!capsuleHit || tMin < capsuleHit.distance)) {
+          const hitPt = origin.clone().addScaledVector(direction, tMin);
+          const relY = hitPt.y - actor.pos.y;
+          let hitZone: HitZone = 'body';
+          if (relY >= headMinY) {
+            const headDist = Math.hypot(hitPt.x - actor.pos.x, hitPt.z - actor.pos.z);
+            if (headDist <= 0.28) hitZone = 'head';
+            else continue;
+          } else if (relY < limbMaxY) {
+            hitZone = 'limb';
+          }
+          capsuleHit = { distance: tMin, point: hitPt, playerId: actor.id, hitZone };
         }
-        capsuleHit = { distance: tMin, point: hitPt, playerId: actor.id, hitZone };
       }
     }
 
@@ -2006,10 +2255,13 @@ export class GameEngine {
         }
       : null;
 
+    const wallImpactPoint =
+      maxDist < wep.range ? origin.clone().addScaledVector(direction, Math.max(0.05, maxDist)) : null;
+
     const endPoint = resolvedHit
       ? resolvedHit.point
-      : wallHits.length > 0
-      ? wallHits[0].point
+      : wallImpactPoint
+      ? wallImpactPoint
       : origin.clone().add(direction.clone().multiplyScalar(Math.min(wep.range, 65)));
 
     if (weaponId !== 'knife') {
@@ -2804,6 +3056,8 @@ export class GameEngine {
             id: a.id,
             team: a.team,
             pos: a.pos,
+            velX: a.isLocal ? this.localVelX : a.velX,
+            velZ: a.isLocal ? this.localVelZ : a.velZ,
             yaw: a.yaw,
             pitch: a.pitch,
             alive: a.alive,
@@ -2835,11 +3089,16 @@ export class GameEngine {
             postPlantSpotId: null,
             meleeCooldown: 0,
             crouchTimer: 0,
+            crouching: a.animState === 'crouch' || a.animState === 'plant',
+            openingGoalId: null,
+            openingDone: true,
+            skillRating: 0.5,
           }
         );
       }
     }
 
+    const hasRemoteHumans = Array.from(this.actors.values()).some((a) => !a.isBot && !a.isLocal);
     const isBombBeingDefused =
       this.defuseProgress > 0 ||
       Array.from(this.actors.values()).some((a) => a.alive && a.team === 'CT' && a.botDefuseProgress > 0);
@@ -2849,10 +3108,21 @@ export class GameEngine {
 
       if (actor.isBot && this.cfg.mode !== 'client' && actor.botState) {
         actor.botState.pos = actor.pos;
+        actor.botState.velX = actor.velX;
+        actor.botState.velZ = actor.velZ;
+        actor.botState.yaw = actor.yaw;
+        actor.botState.pitch = actor.pitch;
         actor.botState.alive = actor.alive;
         actor.botState.hp = actor.hp;
         actor.botState.weaponId = actor.weaponId;
         actor.botState.hasBomb = actor.hasBomb;
+        actor.botState.crouching = actor.animState === 'crouch' || actor.animState === 'plant';
+        // 60% ally / 40% enemy intelligence in NPC matches; 50/50 fair balance when real players join
+        actor.botState.skillRating = hasRemoteHumans
+          ? 0.5
+          : actor.team === this.cfg.team
+          ? 0.6
+          : 0.4;
 
         const action = this.botAI.updateBot(
           dt,
@@ -2878,6 +3148,28 @@ export class GameEngine {
           actor.pos.x += actor.velX * dt;
           actor.pos.z += actor.velZ * dt;
           this.resolveHorizontalCollision(actor.pos);
+
+          // Actor-to-actor separation so CT & T bots never overlap in the same spot
+          for (const other of this.actors.values()) {
+            if (!other.alive || other.id === actor.id) continue;
+            const sdx = actor.pos.x - other.pos.x;
+            const sdz = actor.pos.z - other.pos.z;
+            const sdist = Math.hypot(sdx, sdz);
+            const minSep = 0.95;
+            if (sdist < minSep && sdist > 0.001) {
+              const push = other.isLocal ? minSep - sdist : (minSep - sdist) * 0.5;
+              const nx = sdx / sdist;
+              const nz = sdz / sdist;
+              actor.pos.x += nx * push;
+              actor.pos.z += nz * push;
+              if (!other.isLocal) {
+                other.pos.x -= nx * push;
+                other.pos.z -= nz * push;
+              }
+            }
+          }
+          this.resolveHorizontalCollision(actor.pos);
+
           if (dt > 0.0001) {
             actor.velX = (actor.pos.x - prevX) / dt;
             actor.velZ = (actor.pos.z - prevZ) / dt;
@@ -2970,20 +3262,38 @@ export class GameEngine {
 
           if (action.shouldFire) {
             const wep = WEAPONS[actor.weaponId];
-            actor.botState.fireCooldown = Math.max(0.2, (60 / wep.fireRateRpm) * 1.4);
+            const skill = actor.botState.skillRating;
+            const cooldownMul = skill >= 0.55 ? 1.04 : skill <= 0.45 ? 1.32 : 1.14;
+            const skillSpreadMul = skill >= 0.55 ? 0.78 : skill <= 0.45 ? 1.42 : 1.0;
+
+            actor.botState.fireCooldown = Math.max(0.11, (60 / wep.fireRateRpm) * cooldownMul);
             if (wep.magSize > 0) actor.botState.magAmmo = Math.max(0, actor.botState.magAmmo - 1);
             actor.isShooting = true;
             actor.shootFlashTimer = 0.08;
             actor.rig.triggerMuzzleFlash();
 
-            const origin = new THREE.Vector3(actor.pos.x, actor.pos.y + 1.48, actor.pos.z);
+            const eyeY = actor.pos.y + (action.crouching ? 1.15 : 1.48);
+            const origin = new THREE.Vector3(actor.pos.x, eyeY, actor.pos.z);
             const dir = new THREE.Vector3(0, 0, -1)
               .applyEuler(new THREE.Euler(actor.pitch, actor.yaw, 0, 'YXZ'))
               .normalize();
-            const inaccuracy = action.crouching ? 0.062 : 0.088;
-            dir.x += (Math.random() - 0.5) * inaccuracy;
-            dir.y += (Math.random() - 0.5) * (inaccuracy * 0.8);
-            dir.z += (Math.random() - 0.5) * inaccuracy;
+            let baseInacc =
+              wep.id === 'awp'
+                ? action.crouching
+                  ? 0.008
+                  : 0.014
+                : wep.id === 'ak47' || wep.id === 'm4a4'
+                ? action.crouching
+                  ? 0.016
+                  : 0.025
+                : action.crouching
+                ? 0.019
+                : 0.03;
+            baseInacc *= skillSpreadMul;
+            if (actor.botState.burstCount <= 1) baseInacc *= 0.75;
+            dir.x += (Math.random() - 0.5) * baseInacc;
+            dir.y += (Math.random() - 0.5) * (baseInacc * 0.75);
+            dir.z += (Math.random() - 0.5) * baseInacc;
             dir.normalize();
 
             const distToLocal = Math.hypot(actor.pos.x - this.camera.position.x, actor.pos.z - this.camera.position.z);
@@ -3105,7 +3415,7 @@ export class GameEngine {
       sunCol.lerpColors(duskSun, nightMoon, k);
     }
 
-    const nightFactor = Math.max(0, Math.min(1, (t - 0.32) / 0.55));
+    const nightFactor = Math.max(0, Math.min(1, (t - 0.24) / 0.55));
     this.skyMaterial.uniforms.uZenithColor.value.copy(zenith);
     this.skyMaterial.uniforms.uHorizonColor.value.copy(horizon);
     this.skyMaterial.uniforms.uNightFactor.value = nightFactor;
@@ -3132,9 +3442,18 @@ export class GameEngine {
     }
     this.scene.background = horizon.clone();
 
-    // Ramp neon building & site lights up as darkness arrives
+    // Ramp cyberpunk neon wall-bottom strips & red/blue lights as darkness arrives
+    this.neonPulseTime += dt;
+    const neonEase = Math.pow(nightFactor, 1.2);
     for (const nl of this.ambientNeonLights) {
-      nl.light.intensity = THREE.MathUtils.lerp(0.35, nl.nightIntensity, nightFactor);
+      nl.light.intensity = THREE.MathUtils.lerp(0.0, nl.nightIntensity, neonEase);
+    }
+    const stripEase = Math.pow(nightFactor, 1.15);
+    for (const strip of this.nightNeonStrips) {
+      const pulse = 0.92 + 0.08 * Math.sin(this.neonPulseTime * 3.2 + strip.phase);
+      const op = THREE.MathUtils.lerp(0.0, strip.baseOpacity * pulse, stripEase);
+      strip.mat.opacity = op;
+      strip.mat.visible = op > 0.02;
     }
 
     // Auto-enable weapon flashlight when night falls (unless user already toggled it manually)

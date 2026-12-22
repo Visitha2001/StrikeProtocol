@@ -6,6 +6,7 @@ import {
   findNearestWaypoint,
   findWaypointById,
   getBombSiteAt,
+  raycastMapBoxes,
 } from './mapData';
 import { Team, Vec3, WeaponId } from './types';
 import { WEAPONS } from './weapons';
@@ -19,6 +20,8 @@ export interface BotEntityState {
   id: string;
   team: Team;
   pos: Vec3;
+  velX: number;
+  velZ: number;
   yaw: number;
   pitch: number;
   alive: boolean;
@@ -50,6 +53,10 @@ export interface BotEntityState {
   postPlantSpotId: string | null;
   meleeCooldown: number;
   crouchTimer: number;
+  crouching: boolean;
+  openingGoalId: string | null;
+  openingDone: boolean;
+  skillRating: number;
 }
 
 export interface BotAction {
@@ -159,24 +166,52 @@ export class BotAI {
     from: Vec3,
     to: Vec3,
     colliders: THREE.Object3D[],
-    smokes: SmokeSphere[] = []
+    smokes: SmokeSphere[] = [],
+    fromCrouch = false,
+    toCrouch = false
   ): boolean {
-    const start = new THREE.Vector3(from.x, from.y + 1.5, from.z);
-    const end = new THREE.Vector3(to.x, to.y + 1.4, to.z);
+    const fromEye = fromCrouch ? 1.12 : 1.5;
+    const toChest = toCrouch ? 0.85 : 1.32;
+    const chestStart = new THREE.Vector3(from.x, from.y + fromEye, from.z);
+    const chestEnd = new THREE.Vector3(to.x, to.y + toChest, to.z);
+    if (this.checkRayClear(chestStart, chestEnd, colliders, smokes)) {
+      return true;
+    }
 
+    // Secondary eye-to-head check (crouch-aware so crouching behind cover hides you completely!)
+    const headStart = new THREE.Vector3(from.x, from.y + fromEye, from.z);
+    const headEnd = new THREE.Vector3(to.x, to.y + (toCrouch ? 1.12 : 1.62), to.z);
+    return this.checkRayClear(headStart, headEnd, colliders, smokes);
+  }
+
+  private checkRayClear(
+    start: THREE.Vector3,
+    end: THREE.Vector3,
+    colliders: THREE.Object3D[],
+    smokes: SmokeSphere[]
+  ): boolean {
+    const dir = end.clone().sub(start);
+    const dist = dir.length();
+    if (dist < 0.1) return true;
+    dir.normalize();
+
+    // 1. Exact analytical wall/crate/slab occlusion check (blocks inside-wall & thin-wall peeks)
+    const boxDist = raycastMapBoxes(start.x, start.y, start.z, dir.x, dir.y, dir.z, dist);
+    if (boxDist < dist - 0.15) {
+      return false;
+    }
+
+    // 2. Smoke cloud occlusion
     for (const s of smokes) {
       if (segmentIntersectsSphere(start, end, s.center, s.radius * 0.9)) {
         return false;
       }
     }
 
-    const dir = end.clone().sub(start);
-    const dist = dir.length();
-    if (dist < 0.1) return true;
-    dir.normalize();
+    // 3. Mesh collider check (trees, rocks, etc.)
     this.raycaster.set(start, dir);
-    this.raycaster.near = 0.2;
-    this.raycaster.far = dist - 0.2;
+    this.raycaster.near = 0.02;
+    this.raycaster.far = Math.max(0.05, dist - 0.15);
     const hits = this.raycaster.intersectObjects(colliders, false);
     return hits.length === 0;
   }
@@ -358,8 +393,51 @@ export class BotAI {
       bot.strafeTimer = 0.55 + Math.random() * 0.85;
     }
 
-    // Active unstuck escape maneuver
-    if (bot.unstuckTimer > 0) {
+    const skill = bot.skillRating ?? 0.5;
+    const isHighSkill = skill >= 0.55; // 60% ally team in NPC games
+    const isLowSkill = skill <= 0.45;  // 40% enemy team in NPC games
+
+    // 1. Check visible enemies FIRST (with airtight wall + crouch-aware LOS & smoke occlusion)
+    // Smart threat scoring prioritizes low-HP targets and bomb carriers!
+    // Never let unstuck maneuvers blind a bot standing in front of an enemy.
+    let nearestEnemy: BotEntityState | null = null;
+    let nearestDist = Infinity;
+    let bestThreatScore = Infinity;
+    for (const enemy of allActors) {
+      if (!enemy.alive || enemy.team === bot.team) continue;
+      const dx = enemy.pos.x - bot.pos.x;
+      const dz = enemy.pos.z - bot.pos.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 68) continue;
+      const threatScore = dist - (enemy.hp < 40 ? (isHighSkill ? 10 : 7) : 0) - (enemy.hasBomb ? (isHighSkill ? 7 : 4) : 0);
+      if (
+        threatScore < bestThreatScore &&
+        this.hasLineOfSight(bot.pos, enemy.pos, colliders, smokes, bot.crouching, enemy.crouching)
+      ) {
+        bestThreatScore = threatScore;
+        nearestDist = dist;
+        nearestEnemy = enemy;
+      }
+    }
+
+    if (nearestEnemy) {
+      bot.unstuckTimer = 0;
+
+      // Team callout sharing scaled by skillRating (60% team shares callouts farther!)
+      const calloutRange = isHighSkill ? 30 : isLowSkill ? 16 : 24;
+      for (const mate of allActors) {
+        if (!mate.alive || mate.team !== bot.team || mate.id === bot.id) continue;
+        if (mate.lastEnemyId !== null) continue;
+        const md = Math.hypot(mate.pos.x - bot.pos.x, mate.pos.z - bot.pos.z);
+        if (md <= calloutRange) {
+          mate.alertPos = { x: nearestEnemy.pos.x, y: nearestEnemy.pos.y, z: nearestEnemy.pos.z };
+          mate.alertTimer = Math.max(mate.alertTimer, isHighSkill ? 4.2 : 3.2);
+        }
+      }
+    }
+
+    // Active unstuck escape maneuver (only when no enemy is visible!)
+    if (!nearestEnemy && bot.unstuckTimer > 0) {
       bot.unstuckTimer -= dt;
       const avoid = this.applyObstacleAvoidance(bot.pos, bot.unstuckDirX, bot.unstuckDirZ, colliders);
       return {
@@ -368,21 +446,6 @@ export class BotAI {
         moveZ: avoid.z,
         yaw: lerpAngle(bot.yaw, Math.atan2(-avoid.x, -avoid.z), dt * 8),
       };
-    }
-
-    // 1. Check visible enemies (with smoke occlusion)
-    let nearestEnemy: BotEntityState | null = null;
-    let nearestDist = Infinity;
-    for (const enemy of allActors) {
-      if (!enemy.alive || enemy.team === bot.team) continue;
-      const dx = enemy.pos.x - bot.pos.x;
-      const dz = enemy.pos.z - bot.pos.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist > 64) continue;
-      if (dist < nearestDist && this.hasLineOfSight(bot.pos, enemy.pos, colliders, smokes)) {
-        nearestDist = dist;
-        nearestEnemy = enemy;
-      }
     }
 
     // Clutch stick-defuse: if bomb is about to explode and CT is right on it, finish defusing!
@@ -397,37 +460,56 @@ export class BotAI {
       bot.alertPos = { x: nearestEnemy.pos.x, y: nearestEnemy.pos.y, z: nearestEnemy.pos.z };
       bot.alertTimer = 3.6;
 
-      const dx = nearestEnemy.pos.x - bot.pos.x;
-      const dz = nearestEnemy.pos.z - bot.pos.z;
+      // Predictive aiming scaled by team intelligence (60% ally / 40% enemy / 50% PvP)
+      const leadMul = isHighSkill ? 1.0 : isLowSkill ? 0.45 : 0.8;
+      const leadTime = Math.min(0.16, nearestDist / 90) * leadMul;
+      const aimX = nearestEnemy.pos.x + nearestEnemy.velX * leadTime;
+      const aimZ = nearestEnemy.pos.z + nearestEnemy.velZ * leadTime;
+      const dx = aimX - bot.pos.x;
+      const dz = aimZ - bot.pos.z;
+      const horizDist = Math.hypot(dx, dz);
+
+      const lowHp = bot.hp < 38;
+      const crouching = !lowHp && (nearestDist > 16 || bot.crouchTimer > 0) && bot.reactionTimer <= 0.05;
+      const eyeY = bot.pos.y + (crouching ? 1.15 : 1.48);
+      const aimY = nearestEnemy.pos.y + (nearestEnemy.crouching ? 0.96 : bot.burstCount === 0 ? 1.5 : 1.34);
+
+      const aimSpeed = isHighSkill ? 24 : isLowSkill ? 13 : 19;
       const targetYaw = Math.atan2(-dx, -dz);
-      const smoothYaw = lerpAngle(bot.yaw, targetYaw, dt * 11.5);
-      const dy = nearestEnemy.pos.y - bot.pos.y;
-      const targetPitch = Math.atan2(dy, Math.max(0.1, nearestDist));
+      const smoothYaw = lerpAngle(bot.yaw, targetYaw, dt * aimSpeed);
+      const targetPitch = Math.atan2(aimY - eyeY, Math.max(0.1, horizDist));
 
       if (bot.lastEnemyId !== nearestEnemy.id) {
         bot.lastEnemyId = nearestEnemy.id;
-        bot.reactionTimer = 0.18 + Math.random() * 0.18;
+        bot.reactionTimer = isHighSkill
+          ? 0.06 + Math.random() * 0.06
+          : isLowSkill
+          ? 0.24 + Math.random() * 0.16
+          : 0.11 + Math.random() * 0.09;
         bot.burstCount = 0;
-        if (nearestDist > 14 && Math.random() < 0.45) {
+        if (nearestDist > 14 && Math.random() < 0.48) {
           bot.crouchTimer = 0.65 + Math.random() * 0.65;
         }
       } else {
         bot.reactionTimer = Math.max(0, bot.reactionTimer - dt);
       }
 
-      // Close-quarters or empty-mag melee rush!
+      // Close-quarters or empty-mag melee rush (keeps spacing so bots don't merge inside enemies)
       const wep = WEAPONS[bot.weaponId];
       const wantsMelee =
-        nearestDist < 2.55 || (nearestDist < 4.0 && (bot.isReloading || bot.magAmmo <= 0));
+        nearestDist < 2.2 || (nearestDist < 3.6 && (bot.isReloading || bot.magAmmo <= 0));
       if (wantsMelee) {
-        const lunge = this.applyObstacleAvoidance(
-          bot.pos,
-          dx / Math.max(0.1, nearestDist),
-          dz / Math.max(0.1, nearestDist),
-          colliders
-        );
-        const shouldMelee = nearestDist <= 2.75 && bot.meleeCooldown <= 0;
-        if (shouldMelee) bot.meleeCooldown = 0.65;
+        const shouldAdvance = nearestDist > 1.35;
+        const lunge = shouldAdvance
+          ? this.applyObstacleAvoidance(
+              bot.pos,
+              dx / Math.max(0.1, nearestDist),
+              dz / Math.max(0.1, nearestDist),
+              colliders
+            )
+          : { x: 0, z: 0 };
+        const shouldMelee = nearestDist <= 2.65 && bot.meleeCooldown <= 0;
+        if (shouldMelee) bot.meleeCooldown = 0.62;
         bot.stuckTimer = 0;
         bot.lastCheckPos = { x: bot.pos.x, y: bot.pos.y, z: bot.pos.z };
         return {
@@ -445,7 +527,7 @@ export class BotAI {
         };
       }
 
-      // Wall-safe combat strafing
+      // Wall-safe combat strafing with counter-strafe precision during mid/long bursts
       let perpX = Math.cos(targetYaw) * bot.strafeDir;
       let perpZ = -Math.sin(targetYaw) * bot.strafeDir;
       const sideCheck = this.probeRay(bot.pos, perpX, perpZ, 1.35, colliders);
@@ -460,9 +542,15 @@ export class BotAI {
         }
       }
 
-      const lowHp = bot.hp < 38;
-      const crouching = !lowHp && (nearestDist > 16 || bot.crouchTimer > 0) && bot.reactionTimer <= 0.05;
-      const strafeScale = lowHp ? 0.92 : crouching ? 0.32 : nearestDist < 12 ? 0.72 : 0.5;
+      const strafeScale = lowHp
+        ? 0.92
+        : bot.burstPauseTimer > 0
+        ? 0.72
+        : nearestDist > 12
+        ? 0.22
+        : crouching
+        ? 0.32
+        : 0.56;
       let mx = perpX * strafeScale;
       let mz = perpZ * strafeScale;
 
@@ -488,20 +576,42 @@ export class BotAI {
       while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
       while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
 
+      // Never pull trigger directly into a solid wall/crate!
+      const shotDx = aimX - bot.pos.x;
+      const shotDy = aimY - eyeY;
+      const shotDz = aimZ - bot.pos.z;
+      const shotLen = Math.hypot(shotDx, shotDy, shotDz) || 1;
+      const boxDist = raycastMapBoxes(
+        bot.pos.x,
+        eyeY,
+        bot.pos.z,
+        shotDx / shotLen,
+        shotDy / shotLen,
+        shotDz / shotLen,
+        shotLen
+      );
+      const muzzleClear = boxDist >= shotLen - 0.25;
+
+      const aimFireTol = nearestDist < 6 ? 0.24 : 0.14;
       const canFire =
         !bot.isReloading &&
         !needReload &&
+        muzzleClear &&
         bot.reactionTimer <= 0 &&
         bot.fireCooldown <= 0 &&
         bot.burstPauseTimer <= 0 &&
-        Math.abs(yawDiff) < 0.24 &&
+        Math.abs(yawDiff) < aimFireTol &&
         nearestDist <= wep.range;
 
       if (canFire) {
         bot.burstCount += 1;
         if (wep.automatic && bot.burstCount >= 4) {
           bot.burstCount = 0;
-          bot.burstPauseTimer = 0.26 + Math.random() * 0.16;
+          bot.burstPauseTimer = isHighSkill
+            ? 0.16 + Math.random() * 0.1
+            : isLowSkill
+            ? 0.36 + Math.random() * 0.2
+            : 0.22 + Math.random() * 0.14;
         }
       }
 
@@ -554,6 +664,23 @@ export class BotAI {
         bot.stuckTimer = 0;
       }
     };
+
+    // 1.5. Opening Round-Start Spread: leave spawn immediately along assigned lanes!
+    if (!bombPlantedSite && !bot.openingDone && bot.openingGoalId) {
+      const openWp = findWaypointById(bot.openingGoalId);
+      if (openWp) {
+        const dOpen = Math.hypot(openWp.x - bot.pos.x, openWp.z - bot.pos.z);
+        if (dOpen < 3.2) {
+          bot.openingDone = true;
+          bot.path = [];
+        } else {
+          checkStuck();
+          return this.followPathTo(dt, bot, bot.openingGoalId, colliders, false);
+        }
+      } else {
+        bot.openingDone = true;
+      }
+    }
 
     // 2. DEFENSE TEAM (CT) — Clear enemies in site FIRST, then defuse (or stick if <5.5s!)
     if (bot.team === 'CT' && bombPlantedSite && bombPos) {
@@ -730,17 +857,20 @@ export class BotAI {
       }
     }
 
-    // 4. Alert response: turn & advance toward last known attacker position
+    // 4. Alert response: pre-aim & advance toward last known attacker position
     if (bot.alertPos && bot.alertTimer > 0) {
       const distAlert = Math.hypot(bot.alertPos.x - bot.pos.x, bot.alertPos.z - bot.pos.z);
       if (distAlert > 2.6) {
         checkStuck();
         const creep = distAlert < 10;
-        if (this.hasLineOfSight(bot.pos, bot.alertPos, colliders, [])) {
-          return this.steerToward(dt, bot, bot.alertPos.x, bot.alertPos.z, colliders, creep);
+        const action = this.hasLineOfSight(bot.pos, bot.alertPos, colliders, [])
+          ? this.steerToward(dt, bot, bot.alertPos.x, bot.alertPos.z, colliders, creep)
+          : this.followPathTo(dt, bot, findNearestWaypoint(bot.alertPos.x, bot.alertPos.z).id, colliders, creep);
+        if (distAlert < 18) {
+          const preYaw = Math.atan2(-(bot.alertPos.x - bot.pos.x), -(bot.alertPos.z - bot.pos.z));
+          action.yaw = lerpAngle(bot.yaw, preYaw, dt * 11.5);
         }
-        const goalWp = findNearestWaypoint(bot.alertPos.x, bot.alertPos.z);
-        return this.followPathTo(dt, bot, goalWp.id, colliders, creep);
+        return action;
       }
       bot.alertPos = null;
       bot.alertTimer = 0;
