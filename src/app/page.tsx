@@ -32,7 +32,7 @@ export default function LobbyPage() {
   const router = useRouter();
   const [name, setName] = useState('Striker');
   const [team, setTeam] = useState<Team>('CT');
-  const [maxRounds, setMaxRounds] = useState<number>(6);
+  const [maxRounds, setMaxRounds] = useState<number>(7);
   const [botsPerTeam, setBotsPerTeam] = useState<number>(4);
   const [joinCode, setJoinCode] = useState('');
   const [copied, setCopied] = useState(false);
@@ -248,8 +248,9 @@ export default function LobbyPage() {
                     onChange={(e) => setMaxRounds(Number(e.target.value))}
                     className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-white focus:border-amber-400 focus:outline-none"
                   >
-                    <option value={6}>Short (MR6 · First to 4)</option>
-                    <option value={12}>Standard (MR12 · First to 7)</option>
+                    <option value={7}>First to 4 Wins (4/4 Victory)</option>
+                    <option value={12}>Extended Timer (First to 4)</option>
+                    <option value={24}>Long Rounds (First to 4)</option>
                   </select>
                 </div>
                 <div>

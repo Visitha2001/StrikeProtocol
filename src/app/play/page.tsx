@@ -28,7 +28,8 @@ function PlayArena() {
   const botsPerTeam = botsParam !== null && !Number.isNaN(Number(botsParam))
     ? Math.max(0, Math.min(5, Number(botsParam)))
     : 4;
-  const maxRounds = Number(params.get('rounds')) === 12 ? 12 : 6;
+  const roundsRaw = Number(params.get('rounds'));
+  const maxRounds = [4, 6, 7, 12, 16, 24].includes(roundsRaw) ? roundsRaw : 7;
 
   const handleEngineReady = useCallback((engine: GameEngine | null) => {
     engineRef.current = engine;

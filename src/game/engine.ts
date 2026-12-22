@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BotAI, BotEntityState, SmokeSphere } from './botAI';
 import { CharacterRig } from './characterRig';
+import { DinoRig } from './dinoRig';
 import {
   BOMB_SITES,
   COLLIDABLE_BOXES,
@@ -38,6 +39,7 @@ import {
 import {
   canBuyWeapon,
   DEFUSE_KIT_PRICE,
+  DINOSAUR_PRICE,
   getStarterPistol,
   HELMET_UPGRADE_PRICE,
   KEVLAR_HELMET_PRICE,
@@ -79,9 +81,27 @@ interface InternalActor extends PlayerSnapshot {
 }
 
 interface ActiveTracer {
-  line: THREE.Line;
+  obj: THREE.Object3D;
+  mat: THREE.LineBasicMaterial | THREE.MeshBasicMaterial;
+  geo: THREE.BufferGeometry;
   life: number;
   maxLife: number;
+}
+
+interface ActiveDino {
+  id: string;
+  ownerId: string;
+  team: Team;
+  pos: Vec3;
+  velX: number;
+  velZ: number;
+  yaw: number;
+  hp: number;
+  maxHp: number;
+  alive: boolean;
+  biteCooldown: number;
+  deathTimer: number;
+  rig: DinoRig;
 }
 
 interface ActiveSmoke {
@@ -143,15 +163,15 @@ const GRAVITY = 21;
 const JUMP_VELOCITY = 7.6;
 
 const FREEZE_TIME = 5.0;
-const ROUND_TIME = 115.0;
-const BOMB_DURATION = 40.0;
+const ROUND_TIME = 180.0;
+const BOMB_DURATION = 45.0;
 const ROUND_END_TIME = 4.0;
 const PLANT_DURATION = 3.2;
 const DEFUSE_WITH_KIT = 4.0;
 const DEFUSE_NO_KIT = 8.0;
 const MAX_DECALS = 45;
 
-const DAY_NIGHT_CYCLE_SECONDS = 140;
+const DAY_NIGHT_CYCLE_SECONDS = 240;
 
 function createDynamicSkyDome(): { mesh: THREE.Mesh; material: THREE.ShaderMaterial } {
   const material = new THREE.ShaderMaterial({
@@ -467,6 +487,7 @@ export class GameEngine {
 
   private readonly mapColliders: THREE.Mesh[] = [];
   private readonly actors = new Map<string, InternalActor>();
+  private readonly dinos: ActiveDino[] = [];
   private readonly tracers: ActiveTracer[] = [];
   private readonly smokes: ActiveSmoke[] = [];
   private readonly grenades: ActiveGrenade[] = [];
@@ -1373,6 +1394,8 @@ export class GameEngine {
     this.smokes.length = 0;
     for (const g of this.grenades) this.scene.remove(g.mesh);
     this.grenades.length = 0;
+    for (const d of this.dinos) this.scene.remove(d.rig.root);
+    this.dinos.length = 0;
 
     let ctIdx = 0;
     let tIdx = 0;
@@ -1390,7 +1413,6 @@ export class GameEngine {
       roundAttackSite === 'A'
         ? ['a_long_n', 'mid_s_e', 'site_a', 'mid_b_n', 'b_door']
         : ['b_door', 'mid_s_w', 'site_b', 'mid_a_n', 'a_long_n'];
-    const hasRemoteHumans = Array.from(this.actors.values()).some((a) => !a.isBot && !a.isLocal);
 
     for (const actor of this.actors.values()) {
       const spawns = SPAWN_POINTS[actor.team];
@@ -1466,11 +1488,7 @@ export class GameEngine {
         actor.botState.crouchTimer = 0;
         actor.botState.crouching = false;
         actor.botState.preferredSite = actor.team === 'T' ? roundAttackSite : Math.random() < 0.5 ? 'A' : 'B';
-        actor.botState.skillRating = hasRemoteHumans
-          ? 0.5
-          : actor.team === this.cfg.team
-          ? 0.6
-          : 0.4;
+        actor.botState.skillRating = 0.5;
 
         // Assign distinct opening lane & clean spawn-exit path so bots NEVER linger or die in spawn
         const goalId =
@@ -1563,7 +1581,51 @@ export class GameEngine {
     return ok;
   }
 
+  private spawnDinoForActor(actor: InternalActor): void {
+    const dinoId = `dino_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const fwdX = -Math.sin(actor.yaw);
+    const fwdZ = -Math.cos(actor.yaw);
+    const pos: Vec3 = {
+      x: actor.pos.x + fwdX * 5.2,
+      y: actor.pos.y,
+      z: actor.pos.z + fwdZ * 5.2,
+    };
+    this.resolveHorizontalCollision(pos);
+    pos.y = getFloorHeightAt(pos.x, pos.z, pos.y);
+
+    const rig = new DinoRig(dinoId, actor.team);
+    rig.root.position.set(pos.x, pos.y, pos.z);
+    rig.root.rotation.y = actor.yaw;
+    this.scene.add(rig.root);
+
+    this.dinos.push({
+      id: dinoId,
+      ownerId: actor.id,
+      team: actor.team,
+      pos,
+      velX: 0,
+      velZ: 0,
+      yaw: actor.yaw,
+      hp: 650,
+      maxHp: 650,
+      alive: true,
+      biteCooldown: 0.4,
+      deathTimer: 0,
+      rig,
+    });
+
+    this.cameraShake = Math.max(this.cameraShake, 0.42);
+    this.sound.playDinoRoar();
+    this.announcement = `GODZILLA T-REX DEPLOYED BY ${actor.name.toUpperCase()}!`;
+  }
+
   private applyBuy(actor: InternalActor, item: BuyItem): boolean {
+    if (item === 'dinosaur') {
+      if (actor.money < DINOSAUR_PRICE) return false;
+      actor.money -= DINOSAUR_PRICE;
+      this.spawnDinoForActor(actor);
+      return true;
+    }
     if (item === 'defuse_kit') {
       if (actor.team !== 'CT' || actor.hasDefuseKit || actor.money < DEFUSE_KIT_PRICE) return false;
       actor.money -= DEFUSE_KIT_PRICE;
@@ -1938,7 +2000,7 @@ export class GameEngine {
     local.shootFlashTimer = 0.08;
     this.viewModel.triggerFire();
     this.sound.playGunshot(local.weaponId, 1.0);
-    if (wep.category !== 'melee') this.spawnShellCasing();
+    if (wep.category !== 'melee' && wep.id !== 'laser') this.spawnShellCasing();
 
     const dir = new THREE.Vector3(0, 0, -1)
       .applyEuler(new THREE.Euler(this.pitch + this.recoilOffsetPitch, this.yaw, 0, 'YXZ'))
@@ -2264,11 +2326,54 @@ export class GameEngine {
       ? wallImpactPoint
       : origin.clone().add(direction.clone().multiplyScalar(Math.min(wep.range, 65)));
 
-    if (weaponId !== 'knife') {
-      this.spawnTracer(origin.clone().add(direction.clone().multiplyScalar(0.7)), endPoint, shooter.team);
+    // Check enemy Cyber T-Rex hitboxes within unobstructed range
+    let dinoHit: { distance: number; point: THREE.Vector3; dino: ActiveDino } | null = null;
+    if (aabbDist > 0.05 && this.dinos.length > 0) {
+      const dinoMeshes: THREE.Object3D[] = [];
+      for (const d of this.dinos) {
+        if (!d.alive || d.team === shooter.team) continue;
+        dinoMeshes.push(...d.rig.hitboxMeshes);
+      }
+      if (dinoMeshes.length > 0) {
+        const dHits = this.raycaster.intersectObjects(dinoMeshes, false);
+        const firstD = dHits.find((h) => h.distance <= maxDist - 0.04);
+        if (firstD && (!resolvedHit || firstD.distance < resolvedHit.distance)) {
+          const dId = (firstD.object.userData as { dinoId: string }).dinoId;
+          const dino = this.dinos.find((d) => d.id === dId && d.alive);
+          if (dino) {
+            dinoHit = { distance: firstD.distance, point: firstD.point, dino };
+          }
+        }
+      }
     }
 
-    if (resolvedHit) {
+    const finalEndPoint = dinoHit ? dinoHit.point : endPoint;
+
+    if (weaponId !== 'knife') {
+      this.spawnTracer(origin.clone().add(direction.clone().multiplyScalar(0.7)), finalEndPoint, shooter.team, weaponId);
+    }
+
+    if (dinoHit) {
+      const { dino } = dinoHit;
+      this.spawnSparks(dinoHit.point, dino.team === 'CT' ? 0x00f0ff : 0xff2a55);
+      const dmg = Math.max(10, Math.round(wep.damage * (0.9 + wep.armorPenetration * 0.2)));
+      dino.hp = Math.max(0, dino.hp - dmg);
+      dino.rig.triggerHitFlinch();
+      if (shooter.isLocal) {
+        const killed = dino.hp <= 0;
+        this.hitmarkerState = { active: true, headshot: false, kill: killed, timestamp: performance.now() };
+        if (killed) this.sound.playKillConfirm();
+        else this.sound.playHitmarker();
+      }
+      if (dino.hp <= 0) {
+        dino.alive = false;
+        dino.deathTimer = 3.0;
+        this.spawnExplosionEffect(new THREE.Vector3(dino.pos.x, dino.pos.y + 2.4, dino.pos.z), 0xd946ef, 9.0, 32);
+        this.cameraShake = Math.max(this.cameraShake, 0.55);
+        shooter.money = Math.min(16000, shooter.money + 800);
+        this.announcement = `GODZILLA T-REX SLAIN BY ${shooter.name.toUpperCase()} (+$800)!`;
+      }
+    } else if (resolvedHit) {
       const { playerId, hitZone } = resolvedHit;
       this.spawnSparks(resolvedHit.point, 0xef4444);
       const victim = this.actors.get(playerId);
@@ -2449,20 +2554,41 @@ export class GameEngine {
       if (actor.botState) actor.botState.money = actor.money;
     }
 
-    this.sound.playRoundEnd(winner === this.cfg.team);
+    const localTeam = this.actors.get(this.localId)?.team ?? this.cfg.team;
+    this.sound.playRoundEnd(winner === localTeam);
 
-    const winsNeeded = Math.ceil((this.cfg.maxRounds + 1) / 2);
+    // First team to reach 4 wins ends the match with VICTORY / DEFEAT
+    const winsNeeded = 4;
     if (this.ctScore >= winsNeeded || this.tScore >= winsNeeded) {
       this.phase = 'MATCH_END';
       this.matchWinner = this.ctScore >= winsNeeded ? 'CT' : 'T';
-      this.announcement = this.matchWinner === this.cfg.team ? 'VICTORY — MATCH COMPLETE' : 'DEFEAT — MATCH COMPLETE';
+      this.announcement = this.matchWinner === localTeam ? 'VICTORY — MATCH COMPLETE' : 'DEFEAT — MATCH COMPLETE';
       if (document.pointerLockElement) document.exitPointerLock();
     }
 
     this.syncHudStore();
   }
 
-  private spawnTracer(from: THREE.Vector3, to: THREE.Vector3, team: Team): void {
+  private spawnTracer(from: THREE.Vector3, to: THREE.Vector3, team: Team, weaponId?: WeaponId): void {
+    if (weaponId === 'laser') {
+      const delta = to.clone().sub(from);
+      const len = Math.max(0.2, delta.length());
+      const geo = new THREE.CylinderGeometry(0.032, 0.032, len, 6);
+      const mat = new THREE.MeshBasicMaterial({
+        color: team === 'CT' ? 0x00f0ff : 0xff2a85,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const beam = new THREE.Mesh(geo, mat);
+      beam.position.copy(from).addScaledVector(delta, 0.5);
+      beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), delta.normalize());
+      this.scene.add(beam);
+      this.tracers.push({ obj: beam, mat, geo, life: 0.13, maxLife: 0.13 });
+      return;
+    }
+
     const geo = new THREE.BufferGeometry().setFromPoints([from, to]);
     const mat = new THREE.LineBasicMaterial({
       color: team === 'CT' ? 0x22d3ee : 0xf43f5e,
@@ -2471,7 +2597,7 @@ export class GameEngine {
     });
     const line = new THREE.Line(geo, mat);
     this.scene.add(line);
-    this.tracers.push({ line, life: 0.09, maxLife: 0.09 });
+    this.tracers.push({ obj: line, mat, geo, life: 0.09, maxLife: 0.09 });
   }
 
   private spawnSparks(pos: THREE.Vector3, color: number): void {
@@ -3098,7 +3224,6 @@ export class GameEngine {
       }
     }
 
-    const hasRemoteHumans = Array.from(this.actors.values()).some((a) => !a.isBot && !a.isLocal);
     const isBombBeingDefused =
       this.defuseProgress > 0 ||
       Array.from(this.actors.values()).some((a) => a.alive && a.team === 'CT' && a.botDefuseProgress > 0);
@@ -3117,12 +3242,8 @@ export class GameEngine {
         actor.botState.weaponId = actor.weaponId;
         actor.botState.hasBomb = actor.hasBomb;
         actor.botState.crouching = actor.animState === 'crouch' || actor.animState === 'plant';
-        // 60% ally / 40% enemy intelligence in NPC matches; 50/50 fair balance when real players join
-        actor.botState.skillRating = hasRemoteHumans
-          ? 0.5
-          : actor.team === this.cfg.team
-          ? 0.6
-          : 0.4;
+        // Equal 50/50 high-intelligence balance for both teams
+        actor.botState.skillRating = 0.5;
 
         const action = this.botAI.updateBot(
           dt,
@@ -3563,12 +3684,12 @@ export class GameEngine {
       const t = this.tracers[i];
       t.life -= dt;
       if (t.life <= 0) {
-        this.scene.remove(t.line);
-        t.line.geometry.dispose();
-        (t.line.material as THREE.Material).dispose();
+        this.scene.remove(t.obj);
+        t.geo.dispose();
+        t.mat.dispose();
         this.tracers.splice(i, 1);
       } else {
-        (t.line.material as THREE.LineBasicMaterial).opacity = t.life / t.maxLife;
+        t.mat.opacity = t.life / t.maxLife;
       }
     }
 
@@ -3709,6 +3830,104 @@ export class GameEngine {
     });
   }
 
+  private updateDinos(dt: number): void {
+    const canHunt = this.phase === 'LIVE' || this.phase === 'BOMB_PLANTED';
+    for (let i = this.dinos.length - 1; i >= 0; i--) {
+      const d = this.dinos[i];
+      if (!d.alive) {
+        d.deathTimer -= dt;
+        d.rig.updateAnimation(dt, 0, true);
+        if (d.deathTimer <= 0) {
+          this.scene.remove(d.rig.root);
+          this.dinos.splice(i, 1);
+        }
+        continue;
+      }
+
+      d.biteCooldown = Math.max(0, d.biteCooldown - dt);
+      let speed = 0;
+
+      if (canHunt) {
+        let target: InternalActor | null = null;
+        let bestDist = Infinity;
+        for (const a of this.actors.values()) {
+          if (!a.alive || a.team === d.team) continue;
+          const dist = Math.hypot(a.pos.x - d.pos.x, a.pos.z - d.pos.z);
+          if (dist < bestDist) {
+            bestDist = dist;
+            target = a;
+          }
+        }
+
+        if (target) {
+          const dx = target.pos.x - d.pos.x;
+          const dz = target.pos.z - d.pos.z;
+          const dist = Math.hypot(dx, dz) || 1;
+          let dirX = dx / dist;
+          let dirZ = dz / dist;
+
+          // Simple 3-ray whisker obstacle avoidance against map walls/crates
+          const fwdHit = raycastMapBoxes(d.pos.x, d.pos.y + 0.9, d.pos.z, dirX, 0, dirZ, 2.2);
+          if (fwdHit < 2.1) {
+            const angL = Math.atan2(dirZ, dirX) + 0.72;
+            const angR = Math.atan2(dirZ, dirX) - 0.72;
+            const lDist = raycastMapBoxes(d.pos.x, d.pos.y + 0.9, d.pos.z, Math.cos(angL), 0, Math.sin(angL), 2.4);
+            const rDist = raycastMapBoxes(d.pos.x, d.pos.y + 0.9, d.pos.z, Math.cos(angR), 0, Math.sin(angR), 2.4);
+            const chosen = lDist >= rDist ? angL : angR;
+            dirX = Math.cos(chosen);
+            dirZ = Math.sin(chosen);
+          }
+
+          const desiredYaw = Math.atan2(-dirX, -dirZ);
+          let diff = desiredYaw - d.yaw;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          d.yaw += diff * Math.min(1, dt * 6.5);
+
+          const targetSpeed = dist > 3.4 ? 5.8 : 0;
+          d.velX = THREE.MathUtils.lerp(d.velX, dirX * targetSpeed, Math.min(1, dt * 8));
+          d.velZ = THREE.MathUtils.lerp(d.velZ, dirZ * targetSpeed, Math.min(1, dt * 8));
+
+          const prevX = d.pos.x;
+          const prevZ = d.pos.z;
+          d.pos.x += d.velX * dt;
+          d.pos.z += d.velZ * dt;
+          this.resolveHorizontalCollision(d.pos);
+          if (dt > 0.0001) {
+            d.velX = (d.pos.x - prevX) / dt;
+            d.velZ = (d.pos.z - prevZ) / dt;
+          }
+          d.pos.y = THREE.MathUtils.lerp(d.pos.y, getFloorHeightAt(d.pos.x, d.pos.z, d.pos.y), Math.min(1, dt * 10));
+          speed = Math.hypot(d.velX, d.velZ);
+
+          // Giant Godzilla bite + ground-shake attack on nearby enemy
+          if (dist <= 4.8 && d.biteCooldown <= 0) {
+            d.biteCooldown = 0.85;
+            d.rig.triggerBite();
+            this.sound.playDinoBite();
+            const localDist = Math.hypot(d.pos.x - this.camera.position.x, d.pos.z - this.camera.position.z);
+            if (localDist < 22) {
+              this.cameraShake = Math.max(this.cameraShake, 0.22 * (1 - localDist / 22));
+            }
+            this.spawnSparks(new THREE.Vector3(target.pos.x, target.pos.y + 1.4, target.pos.z), 0xef4444);
+            const owner = this.actors.get(d.ownerId);
+            if (owner) {
+              // Extra 20 kaiju stomp bonus on top of knife (55) = ~75 total bite impact!
+              target.hp = Math.max(1, target.hp - 20);
+              this.applyDamage(owner, target, 'knife', 'body', dist);
+            }
+          }
+        }
+      }
+
+      d.rig.root.position.set(d.pos.x, d.pos.y, d.pos.z);
+      d.rig.root.rotation.y = d.yaw;
+      d.rig.root.updateMatrixWorld(true);
+      d.rig.setHpRatio(d.hp / d.maxHp, this.camera.position);
+      d.rig.updateAnimation(dt, speed, false);
+    }
+  }
+
   private loop = (now: number): void => {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
@@ -3725,6 +3944,7 @@ export class GameEngine {
 
     this.updateLocalPlayer(dt);
     this.updateBotsAndRemoteActors(dt);
+    this.updateDinos(dt);
     this.updateRoundTimer(dt);
     this.updateDayNightCycle(dt);
     this.updateEffects(dt);

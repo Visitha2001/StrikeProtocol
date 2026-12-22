@@ -7,6 +7,7 @@ import { WEAPON_SKIN_LIST } from '@/game/weaponSkins';
 import {
   canBuyWeapon,
   DEFUSE_KIT_PRICE,
+  DINOSAUR_PRICE,
   HELMET_UPGRADE_PRICE,
   KEVLAR_HELMET_PRICE,
   KEVLAR_PRICE,
@@ -15,7 +16,7 @@ import {
 } from '@/game/weapons';
 import { BuyItem, WeaponCategory, WeaponId } from '@/game/types';
 import { PreviewItemId, WeaponPreview } from './WeaponPreview';
-import { Crosshair, Shield, Wrench, X } from 'lucide-react';
+import { Crosshair, Shield, Skull, Wrench, X } from 'lucide-react';
 
 interface BuyMenuProps {
   onBuy: (item: BuyItem) => void;
@@ -24,7 +25,7 @@ interface BuyMenuProps {
 
 const CATEGORIES: { key: WeaponCategory; label: string }[] = [
   { key: 'secondary', label: 'Pistols' },
-  { key: 'primary', label: 'SMGs & Rifles' },
+  { key: 'primary', label: 'SMGs, Rifles & Heavy' },
   { key: 'utility', label: 'Utility' },
 ];
 
@@ -63,20 +64,25 @@ export function BuyMenu({ onBuy, onClose }: BuyMenuProps) {
 
   const helmetCost = armor >= 100 && !hasHelmet ? HELMET_UPGRADE_PRICE : KEVLAR_HELMET_PRICE;
 
-  const isArmorSelected = selected === 'kevlar' || selected === 'helmet' || selected === 'defuse_kit';
-  const selWeapon = !isArmorSelected ? WEAPONS[selected as WeaponId] : null;
-  const selOwned = isArmorSelected
+  const isSpecialSelected =
+    selected === 'kevlar' || selected === 'helmet' || selected === 'defuse_kit' || selected === 'dinosaur';
+  const selWeapon = !isSpecialSelected ? WEAPONS[selected as WeaponId] : null;
+  const selOwned = isSpecialSelected
     ? selected === 'kevlar'
       ? armor >= 100
       : selected === 'defuse_kit'
       ? hasDefuseKit
+      : selected === 'dinosaur'
+      ? false
       : hasHelmet && armor >= 100
     : inventory.includes(selected as WeaponId);
-  const selPrice = isArmorSelected
+  const selPrice = isSpecialSelected
     ? selected === 'kevlar'
       ? KEVLAR_PRICE
       : selected === 'defuse_kit'
       ? DEFUSE_KIT_PRICE
+      : selected === 'dinosaur'
+      ? DINOSAUR_PRICE
       : helmetCost
     : selWeapon?.price ?? 0;
   const selAffordable = money >= selPrice;
@@ -118,8 +124,8 @@ export function BuyMenu({ onBuy, onClose }: BuyMenuProps) {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Left: Categorized Weapon Cards */}
           <div className="lg:col-span-8 flex flex-col gap-4">
-            {/* Armor & Gear row */}
-            <div className={`grid grid-cols-1 ${team === 'CT' ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-2.5`}>
+            {/* Armor, Gear & Cyber T-Rex Support row */}
+            <div className={`grid grid-cols-1 sm:grid-cols-2 ${team === 'CT' ? 'xl:grid-cols-4' : 'xl:grid-cols-3'} gap-2.5`}>
               <button
                 type="button"
                 disabled={armor >= 100 || money < KEVLAR_PRICE}
@@ -205,6 +211,34 @@ export function BuyMenu({ onBuy, onClose }: BuyMenuProps) {
                   </span>
                 </button>
               )}
+
+              <button
+                type="button"
+                disabled={money < DINOSAUR_PRICE}
+                onMouseEnter={() => setSelected('dinosaur')}
+                onClick={() => {
+                  setSelected('dinosaur');
+                  onBuy('dinosaur');
+                }}
+                className={`flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition cursor-pointer disabled:opacity-45 ${
+                  selected === 'dinosaur'
+                    ? 'border-fuchsia-400 bg-fuchsia-500/15 shadow-[0_0_16px_rgba(232,121,249,0.22)]'
+                    : 'border-fuchsia-500/45 bg-slate-900/75 hover:border-fuchsia-400'
+                }`}
+              >
+                <div className="h-11 w-16 shrink-0 rounded-lg bg-slate-950/70 p-1 border border-fuchsia-500/40">
+                  <WeaponPreview id="dinosaur" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-bold text-white flex items-center gap-1.5">
+                    <Skull className="h-3.5 w-3.5 text-fuchsia-400" /> Godzilla T-Rex
+                  </div>
+                  <div className="text-[11px] text-slate-400">Giant Kaiju (650 HP)</div>
+                </div>
+                <span className="text-sm font-black text-emerald-400 tabular-nums">
+                  ${DINOSAUR_PRICE}
+                </span>
+              </button>
             </div>
 
             {/* Weapons grid */}
@@ -259,7 +293,11 @@ export function BuyMenu({ onBuy, onClose }: BuyMenuProps) {
             <div>
               <div className="flex items-center justify-between mb-2">
                 <span className="rounded bg-amber-500/15 border border-amber-400/40 px-2 py-0.5 text-[10px] font-black uppercase tracking-widest text-amber-300">
-                  {isArmorSelected ? 'Protective Gear' : selWeapon?.category}
+                  {selected === 'dinosaur'
+                    ? 'Apex Support Unit'
+                    : isSpecialSelected
+                    ? 'Protective Gear'
+                    : selWeapon?.category}
                 </span>
                 {selWeapon && selWeapon.killReward > 0 && (
                   <span className="text-[11px] font-bold text-emerald-400">
@@ -275,6 +313,8 @@ export function BuyMenu({ onBuy, onClose }: BuyMenuProps) {
                   ? 'Kevlar + Helmet'
                   : selected === 'defuse_kit'
                   ? 'CS Defuse Kit'
+                  : selected === 'dinosaur'
+                  ? 'Godzilla T-Rex'
                   : selWeapon?.name}
               </h3>
 
@@ -299,10 +339,22 @@ export function BuyMenu({ onBuy, onClose }: BuyMenuProps) {
                   ? 'Full Kevlar vest plus ballistic helmet to survive high-caliber headshots.'
                   : selected === 'defuse_kit'
                   ? 'Counter-Terrorist wire-cutter kit. Cuts C4 defusal time in half from 8.0s down to 4.0s!'
+                  : selected === 'dinosaur'
+                  ? 'Deploys a towering Godzilla-sized armored T-Rex (650 HP, 75 bite damage) that shakes the ground and hunts the enemy team!'
                   : selWeapon?.description}
               </p>
 
               {/* Stat Bars */}
+              {selected === 'dinosaur' && (
+                <div className="space-y-2.5 border-t border-slate-800 pt-3.5">
+                  <StatBar label="Health" value={100} color="bg-fuchsia-400" />
+                  <StatBar label="Bite Damage" value={92} color="bg-rose-400" />
+                  <StatBar label="Kaiju Scale" value={100} color="bg-amber-400" />
+                  <div className="rounded-lg border border-fuchsia-500/30 bg-fuchsia-500/10 px-3 py-1.5 text-[11px] font-bold text-fuchsia-200">
+                    650 HP · 75 Bite DMG · Giant Kaiju
+                  </div>
+                </div>
+              )}
               {selWeapon && selWeapon.damage > 0 && (
                 <div className="space-y-2.5 border-t border-slate-800 pt-3.5">
                   <StatBar label="Damage" value={(selWeapon.damage / 115) * 100} color="bg-amber-400" />

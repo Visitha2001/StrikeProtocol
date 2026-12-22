@@ -236,6 +236,65 @@ export function WeaponPreview({ id, className = 'w-full h-full' }: WeaponPreview
         </g>
       )}
 
+      {id === 'm249' && (
+        <g>
+          {/* Heavy stock & receiver */}
+          <path d="M12 42 H48 L48 60 L14 66 Z" fill="#1e293b" stroke="#64748b" strokeWidth="1.2" />
+          <rect x="48" y="34" width="76" height="26" rx="2" fill="url(#metalDark)" stroke="#f97316" strokeWidth="1.2" />
+          {/* Carry handle */}
+          <path d="M62 34 L70 22 H102 L106 34" stroke="#94a3b8" strokeWidth="3.5" fill="none" />
+          {/* Perforated shroud + heavy barrel */}
+          <rect x="124" y="37" width="60" height="18" rx="2" fill="url(#metalDark)" stroke="#475569" strokeWidth="1.1" />
+          <rect x="132" y="42" width="8" height="6" rx="1" fill="#f97316" />
+          <rect x="148" y="42" width="8" height="6" rx="1" fill="#f97316" />
+          <rect x="164" y="42" width="8" height="6" rx="1" fill="#f97316" />
+          <rect x="184" y="41" width="38" height="8" fill="url(#metalLight)" />
+          <rect x="216" y="39" width="12" height="12" rx="1" fill="#0f172a" />
+          {/* 100-round ammo box drum */}
+          <rect x="86" y="60" width="30" height="26" rx="2" fill="url(#oliveGrad)" stroke="#1e293b" strokeWidth="1.4" />
+          {/* Grip & folded bipod */}
+          <path d="M56 60 H68 L62 84 H50 Z" fill="#0f172a" />
+          <rect x="168" y="55" width="38" height="4" rx="1" fill="#94a3b8" />
+        </g>
+      )}
+
+      {id === 'laser' && (
+        <g>
+          {/* Futuristic Pulse Laser X-9 */}
+          <path d="M18 44 L54 38 H134 L152 46 L134 58 H54 L18 62 Z" fill="url(#metalDark)" stroke="#00f0ff" strokeWidth="1.4" />
+          {/* Glowing plasma energy core */}
+          <rect x="70" y="43" width="66" height="9" rx="4" fill="#00f0ff" opacity="0.9" />
+          {/* Twin magnetic accelerator rails */}
+          <rect x="134" y="37" width="84" height="6" rx="2" fill="#334155" stroke="#00f0ff" strokeWidth="0.9" />
+          <rect x="134" y="53" width="84" height="6" rx="2" fill="#334155" stroke="#00f0ff" strokeWidth="0.9" />
+          {/* Emitter rings */}
+          <line x1="164" y1="36" x2="164" y2="60" stroke="#00f0ff" strokeWidth="3" />
+          <line x1="186" y1="36" x2="186" y2="60" stroke="#00f0ff" strokeWidth="3" />
+          <line x1="208" y1="36" x2="208" y2="60" stroke="#38bdf8" strokeWidth="3" />
+          {/* Holographic micro-optic */}
+          <rect x="76" y="25" width="28" height="12" rx="2" fill="#0f172a" stroke="#00f0ff" strokeWidth="1.2" />
+          <circle cx="90" cy="31" r="2.6" fill="#00f0ff" />
+          {/* Energy cell & grip */}
+          <rect x="92" y="58" width="18" height="22" rx="2" fill="#0f172a" stroke="#00f0ff" strokeWidth="1.2" />
+          <rect x="98" y="61" width="6" height="16" fill="#00f0ff" />
+          <path d="M58 58 H70 L64 84 H52 Z" fill="#0f172a" />
+        </g>
+      )}
+
+      {id === 'dinosaur' && (
+        <g>
+          {/* Cyber T-Rex silhouette */}
+          <path d="M24 58 L78 44 L126 36 L146 20 H188 L194 34 H168 L184 44 L148 48 L128 60 L114 60 L110 86 H94 L98 62 L76 62 L70 86 H56 L62 60 Z" fill="#1e293b" stroke="#00f0ff" strokeWidth="2" />
+          {/* Glowing dorsal cyber fins */}
+          <path d="M88 42 L94 30 L100 40 M106 38 L112 26 L118 36 M124 35 L130 22 L136 33" stroke="#00f0ff" strokeWidth="2.5" fill="none" />
+          {/* Glowing visor eye & teeth */}
+          <rect x="166" y="24" width="14" height="5" rx="1" fill="#ff2a55" />
+          <path d="M168 34 L172 40 L176 34 L180 40 L184 34" stroke="#f8fafc" strokeWidth="1.8" fill="none" />
+          {/* Tail tip glow */}
+          <circle cx="28" cy="57" r="4.5" fill="#00f0ff" />
+        </g>
+      )}
+
       {id === 'defuse_kit' && (
         <g>
           {/* Futuristic CS Defuse Kit wire-cutters & holo-module */}

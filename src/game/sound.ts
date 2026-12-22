@@ -144,6 +144,14 @@ export class SoundEngine {
         this.playNoiseBurst(920, 0.13, 0.28 * v, 'bandpass', 0.9);
         this.playTone(175, 60, 0.1, 0.18 * v, 'triangle');
         break;
+      case 'm249':
+        this.playNoiseBurst(520, 0.16, 0.36 * v, 'lowpass', 0.7);
+        this.playTone(130, 42, 0.14, 0.28 * v, 'sawtooth');
+        break;
+      case 'laser':
+        this.playTone(1800, 320, 0.12, 0.22 * v, 'sawtooth');
+        this.playTone(960, 180, 0.11, 0.14 * v, 'sine');
+        break;
       case 'awp':
         this.playNoiseBurst(420, 0.42, 0.45 * v, 'lowpass', 0.6);
         this.playTone(120, 28, 0.32, 0.4 * v, 'sawtooth');
@@ -247,6 +255,17 @@ export class SoundEngine {
   public playFlashlightToggle(): void {
     this.playTone(1450, 920, 0.032, 0.12, 'square', 0);
     this.playTone(1950, 1300, 0.025, 0.08, 'triangle', 0.018);
+  }
+
+  public playDinoRoar(): void {
+    this.playTone(165, 52, 0.65, 0.36, 'sawtooth', 0);
+    this.playTone(110, 38, 0.72, 0.28, 'square', 0.04);
+    this.playNoiseBurst(260, 0.62, 0.24, 'bandpass', 0.7);
+  }
+
+  public playDinoBite(): void {
+    this.playNoiseBurst(900, 0.11, 0.26, 'bandpass', 1.1);
+    this.playTone(140, 45, 0.14, 0.3, 'sawtooth');
   }
 
   public playRoundEnd(won: boolean): void {

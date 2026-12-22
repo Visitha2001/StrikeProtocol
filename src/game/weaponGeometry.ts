@@ -227,6 +227,166 @@ export function buildRealisticWeaponMesh(
     opacity: 0.65,
   });
 
+  if (weaponId === 'm249') {
+    // Heavy belt-fed M249 SAW light machine gun
+    const stock = makeExtrudedSideProfile(
+      [
+        [-0.36, -0.055],
+        [-0.08, -0.015],
+        [-0.08, 0.068],
+        [-0.36, 0.058],
+      ],
+      0.044,
+      0.005,
+      polymer
+    );
+    const receiver = makeExtrudedSideProfile(
+      [
+        [-0.08, -0.025],
+        [0.24, -0.025],
+        [0.24, 0.085],
+        [-0.08, 0.085],
+      ],
+      0.066,
+      0.005,
+      gunmetal
+    );
+    addPicatinnyRail(g, -0.04, 0.22, 0.09, 0.032, brushedSteel);
+
+    // Top carry handle
+    const handleBar = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.16, 8), polymer);
+    handleBar.rotation.x = Math.PI / 2;
+    handleBar.position.set(0.026, 0.118, -0.18);
+    g.add(handleBar);
+
+    // Perforated cooling shroud + long heavy barrel
+    const shroud = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.068, 0.34), gunmetal);
+    shroud.position.set(0, 0.038, -0.4);
+    for (let i = 0; i < 4; i++) {
+      const vent = new THREE.Mesh(new THREE.BoxGeometry(0.066, 0.016, 0.032), amberGlow);
+      vent.position.set(0, 0.042, -0.29 - i * 0.072);
+      g.add(vent);
+    }
+    const barrel = makeLatheBarrel(
+      [
+        [0.018, 0.56],
+        [0.016, 0.84],
+        [0.025, 0.86],
+        [0.025, 0.92],
+        [0.013, 0.93],
+      ],
+      brushedSteel,
+      16
+    );
+    barrel.position.set(0, 0.038, 0);
+
+    // Large 100-round box ammo drum underneath
+    const boxDrum = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.16, 0.14), oliveChassis);
+    boxDrum.position.set(-0.025, -0.105, -0.14);
+    const ammoBelt = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.06, 0.08), titanium);
+    ammoBelt.position.set(-0.045, 0.01, -0.12);
+
+    const grip = makeExtrudedSideProfile(
+      [
+        [-0.08, -0.022],
+        [-0.025, -0.022],
+        [-0.06, -0.145],
+        [-0.115, -0.135],
+      ],
+      0.034,
+      0.004,
+      polymer
+    );
+
+    // Folded bipod legs
+    for (const side of [-1, 1]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.24, 8), brushedSteel);
+      leg.rotation.x = Math.PI / 2;
+      leg.position.set(side * 0.034, -0.008, -0.52);
+      g.add(leg);
+    }
+
+    const bolt = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.02, 0.05), titanium);
+    bolt.position.set(0.042, 0.055, -0.08);
+    slidePart = bolt;
+    flashlightLensMat = addTacticalFlashlightModule(g, 0.042, 0.03, -0.44, gunmetal);
+
+    g.add(stock, receiver, shroud, barrel, boxDrum, ammoBelt, grip, bolt);
+    return { group: g, slidePart, flashlightLensMat };
+  }
+
+  if (weaponId === 'laser') {
+    // Futuristic Pulse Laser X-9 plasma beam rifle
+    const stock = makeExtrudedSideProfile(
+      [
+        [-0.32, -0.042],
+        [-0.06, -0.01],
+        [-0.06, 0.064],
+        [-0.32, 0.048],
+      ],
+      0.038,
+      0.005,
+      carbon
+    );
+    const body = makeExtrudedSideProfile(
+      [
+        [-0.06, -0.02],
+        [0.36, -0.018],
+        [0.42, 0.018],
+        [0.36, 0.078],
+        [-0.06, 0.078],
+      ],
+      0.052,
+      0.006,
+      skinMat ?? titanium
+    );
+
+    // Glowing plasma core cylinder visible inside open frame
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.36, 14), cyanGlow);
+    core.rotation.x = Math.PI / 2;
+    core.position.set(0, 0.036, -0.22);
+
+    // Twin magnetic accelerator rails + glowing emitter rings
+    for (const yOff of [0.068, 0.004]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.016, 0.42), gunmetal);
+      rail.position.set(0, yOff, -0.52);
+      g.add(rail);
+    }
+    for (let i = 0; i < 3; i++) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.028, 0.005, 8, 18), cyanGlow);
+      ring.position.set(0, 0.036, -0.44 - i * 0.11);
+      g.add(ring);
+    }
+
+    // Energy cell magazine
+    const cell = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.125, 0.068), polymer);
+    cell.position.set(0, -0.075, -0.14);
+    const cellGlow = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.08, 0.022), cyanGlow);
+    cellGlow.position.set(0, -0.075, -0.14);
+
+    const grip = makeExtrudedSideProfile(
+      [
+        [-0.065, -0.018],
+        [-0.012, -0.018],
+        [-0.048, -0.135],
+        [-0.1, -0.125],
+      ],
+      0.032,
+      0.004,
+      polymer
+    );
+
+    // Holographic micro optic
+    const opticFrame = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.042, 0.08), polymer);
+    opticFrame.position.set(0, 0.1, -0.06);
+    const opticGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.03, 0.026), lensMat);
+    opticGlass.position.set(0, 0.104, -0.02);
+
+    flashlightLensMat = addTacticalFlashlightModule(g, 0.038, 0.028, -0.38, gunmetal);
+    g.add(stock, body, core, cell, cellGlow, grip, opticFrame, opticGlass);
+    return { group: g, slidePart, flashlightLensMat };
+  }
+
   if (weaponId === 'knife') {
     const handle = makeExtrudedSideProfile(
       [

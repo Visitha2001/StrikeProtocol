@@ -8,6 +8,8 @@ export type WeaponId =
   | 'mp9'
   | 'ak47'
   | 'm4a4'
+  | 'm249'
+  | 'laser'
   | 'awp'
   | 'flash'
   | 'smoke'
@@ -61,7 +63,7 @@ export type RoundPhase =
   | 'ROUND_END'
   | 'MATCH_END';
 
-export type BuyItem = WeaponId | 'kevlar' | 'helmet' | 'defuse_kit';
+export type BuyItem = WeaponId | 'kevlar' | 'helmet' | 'defuse_kit' | 'dinosaur';
 
 export type GameMode = 'solo' | 'host' | 'client';
 
